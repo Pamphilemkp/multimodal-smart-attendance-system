@@ -1,0 +1,42 @@
+# Backend
+
+FastAPI service for the Multimodal Smart Attendance System. The root [README](../README.md) has the full Windows PowerShell setup. This file is the short map of the Python package.
+
+## Run
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+python -m alembic upgrade head
+python -m app.scripts.bootstrap_admin
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+`ENVIRONMENT=test` is set by pytest and ignores `backend/.env`, so local secrets are not used by the test suite. Tests use a temporary SQLite file and a scripted recognition adapter that lives only under `tests/`.
+
+## Migrations
+
+Alembic scripts are in `app/db/migrations`. The first revision is `0001_initial`.
+
+```powershell
+python -m alembic upgrade head
+python -m alembic current
+```
+
+SQLite is created at `data/attendance.db` when `DATABASE_URL=sqlite:///./data/attendance.db`. That file is gitignored. A later PostgreSQL deployment changes `DATABASE_URL` and generates a new migration if the dialect needs it. The models do not use SQLite-only column types.
+
+## Recognition models
+
+Model files are downloaded from the OpenCV Zoo into `models/` and are gitignored:
+
+```powershell
+python -m app.scripts.download_models
+```
+
+Without those files the adapter reports that it needs configuration and refuses to verify. It does not return a match.
+
+## Serial RFID
+
+`app.devices.serial_rfid` reads newline-terminated `RFID:<uid>` lines at 115200 baud and calls the same scan service as the Wi-Fi endpoint. Enable it with the `RFID_SERIAL_*` variables in `.env.example`. Physical wiring is documented in [docs/hardware-integration.md](../docs/hardware-integration.md) and is not complete.

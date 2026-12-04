@@ -1,0 +1,31 @@
+from app.models.entities import (
+    AppSetting,
+    AttendanceRecord,
+    AuditLog,
+    BiometricConsent,
+    Classroom,
+    DeviceEvent,
+    DeviceNode,
+    FaceTemplate,
+    RefreshToken,
+    RFIDCard,
+    Student,
+    User,
+    VerificationSession,
+)
+
+__all__ = [
+    "AppSetting",
+    "AttendanceRecord",
+    "AuditLog",
+    "BiometricConsent",
+    "Classroom",
+    "DeviceEvent",
+    "DeviceNode",
+    "FaceTemplate",
+    "RefreshToken",
+    "RFIDCard",
+    "Student",
+    "User",
+    "VerificationSession",
+]

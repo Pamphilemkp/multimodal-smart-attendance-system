@@ -1,0 +1,488 @@
+"""Students, classrooms, devices, RFID cards, and staff accounts."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError
+from app.core.security import generate_device_api_key, hash_device_key, hash_password
+from app.core.timeutil import as_utc, utcnow
+from app.core.uid import normalize_card_uid
+from app.models import Classroom, DeviceNode, RFIDCard, Student, User
+from app.services.audit import write_audit
+from app.services.listing import contains, paginate, sort_column
+from app.services.runtime import get_runtime
+
+
+def create_student(db: Session, data, actor_id: int) -> Student:
+    student = Student(
+        student_number=data.student_number.strip(),
+        first_name=data.first_name.strip(),
+        last_name=data.last_name.strip(),
+        class_name=data.class_name.strip(),
+        email=str(data.email).lower() if data.email else None,
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(student)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Student number already exists", 409) from exc
+    write_audit(db, actor_id, "student.created", "student", student.id, {"student_number": student.student_number})
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+def update_student(db: Session, student_id: int, data, actor_id: int) -> Student:
+    student = db.get(Student, student_id)
+    if student is None:
+        raise AppError("Student not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    if "email" in changes:
+        changes["email"] = str(changes["email"]).lower() if changes["email"] else None
+    for key, value in changes.items():
+        if isinstance(value, str):
+            value = value.strip()
+        setattr(student, key, value)
+    student.updated_at = utcnow()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Student number already exists", 409) from exc
+    write_audit(db, actor_id, "student.updated", "student", student.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+def deactivate_student(db: Session, student_id: int, actor_id: int) -> Student:
+    student = db.get(Student, student_id)
+    if student is None:
+        raise AppError("Student not found", 404)
+    student.is_active = False
+    student.updated_at = utcnow()
+    write_audit(db, actor_id, "student.deactivated", "student", student.id, {"student_number": student.student_number})
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+def list_students(db: Session, q: str | None, is_active: bool | None, class_name: str | None, sort: str, order: str, page: int, page_size: int):
+    stmt = select(Student)
+    if q:
+        stmt = stmt.where(
+            contains(Student.student_number, q)
+            | contains(Student.first_name, q)
+            | contains(Student.last_name, q)
+            | contains(Student.class_name, q)
+            | contains(Student.email, q)
+        )
+    if is_active is not None:
+        stmt = stmt.where(Student.is_active.is_(is_active))
+    if class_name:
+        stmt = stmt.where(contains(Student.class_name, class_name))
+    stmt = stmt.order_by(sort_column(Student, sort, order, {"student_number", "first_name", "last_name", "class_name", "created_at"}))
+    return paginate(db, stmt, page, page_size)
+
+
+def get_student(db: Session, student_id: int) -> Student:
+    student = db.get(Student, student_id)
+    if student is None:
+        raise AppError("Student not found", 404)
+    return student
+
+
+def student_detail(db: Session, student: Student) -> dict:
+    from app.models import BiometricConsent, FaceTemplate
+
+    card = db.scalar(select(RFIDCard).where(RFIDCard.student_id == student.id, RFIDCard.is_active.is_(True)))
+    templates = db.scalars(select(FaceTemplate).where(FaceTemplate.student_id == student.id, FaceTemplate.is_active.is_(True))).all()
+    consent = db.scalar(
+        select(BiometricConsent).where(
+            BiometricConsent.student_id == student.id,
+            BiometricConsent.is_active.is_(True),
+            BiometricConsent.purpose == "attendance_verification",
+        )
+    )
+    payload = {
+        "id": student.id,
+        "student_number": student.student_number,
+        "first_name": student.first_name,
+        "last_name": student.last_name,
+        "class_name": student.class_name,
+        "email": student.email,
+        "is_active": student.is_active,
+        "created_at": student.created_at,
+        "updated_at": student.updated_at,
+        "active_card_uid": card.card_uid if card else None,
+        "face_enrolled": bool(templates) and consent is not None,
+        "active_template_count": len(templates),
+        "consent_active": consent is not None,
+    }
+    return payload
+
+
+def create_classroom(db: Session, data, actor_id: int) -> Classroom:
+    room = Classroom(
+        name=data.name.strip(),
+        code=data.code.strip().upper(),
+        location=(data.location or "").strip() or None,
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(room)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Classroom code already exists", 409) from exc
+    write_audit(db, actor_id, "classroom.created", "classroom", room.id, {"code": room.code})
+    db.commit()
+    db.refresh(room)
+    return room
+
+
+def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Classroom:
+    room = db.get(Classroom, classroom_id)
+    if room is None:
+        raise AppError("Classroom not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    if "code" in changes and changes["code"]:
+        changes["code"] = changes["code"].strip().upper()
+    if "location" in changes:
+        changes["location"] = (changes["location"] or "").strip() or None
+    for key, value in changes.items():
+        setattr(room, key, value.strip() if isinstance(value, str) else value)
+    room.updated_at = utcnow()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Classroom code already exists", 409) from exc
+    write_audit(db, actor_id, "classroom.updated", "classroom", room.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(room)
+    return room
+
+
+def deactivate_classroom(db: Session, classroom_id: int, actor_id: int) -> Classroom:
+    room = db.get(Classroom, classroom_id)
+    if room is None:
+        raise AppError("Classroom not found", 404)
+    room.is_active = False
+    room.updated_at = utcnow()
+    write_audit(db, actor_id, "classroom.deactivated", "classroom", room.id, {"code": room.code})
+    db.commit()
+    db.refresh(room)
+    return room
+
+
+def list_classrooms(db: Session, q: str | None, is_active: bool | None, sort: str, order: str, page: int, page_size: int):
+    stmt = select(Classroom)
+    if q:
+        stmt = stmt.where(contains(Classroom.name, q) | contains(Classroom.code, q) | contains(Classroom.location, q))
+    if is_active is not None:
+        stmt = stmt.where(Classroom.is_active.is_(is_active))
+    stmt = stmt.order_by(sort_column(Classroom, sort, order, {"name", "code", "created_at"}))
+    return paginate(db, stmt, page, page_size)
+
+
+def get_classroom(db: Session, classroom_id: int) -> Classroom:
+    room = db.get(Classroom, classroom_id)
+    if room is None:
+        raise AppError("Classroom not found", 404)
+    return room
+
+
+def _require_classroom(db: Session, classroom_id: int | None) -> None:
+    if classroom_id is None:
+        return
+    room = db.get(Classroom, classroom_id)
+    if room is None or not room.is_active:
+        raise AppError("Classroom not found", 404)
+
+
+def device_payload(db: Session, device: DeviceNode) -> dict:
+    runtime = get_runtime(db)
+    room = db.get(Classroom, device.classroom_id) if device.classroom_id else None
+    seen = as_utc(device.last_seen_at)
+    online = bool(seen and (utcnow() - seen).total_seconds() <= runtime.device_online_seconds)
+    return {
+        "id": device.id,
+        "device_id": device.device_id,
+        "name": device.name,
+        "classroom_id": device.classroom_id,
+        "classroom_code": room.code if room else None,
+        "classroom_name": room.name if room else None,
+        "device_type": device.device_type,
+        "camera_capture_url": device.camera_capture_url,
+        "last_seen_at": device.last_seen_at,
+        "online": online,
+        "is_active": device.is_active,
+        "created_at": device.created_at,
+    }
+
+
+def create_device(db: Session, data, actor_id: int) -> tuple[dict, str]:
+    _require_classroom(db, data.classroom_id)
+    raw_key = generate_device_api_key()
+    device = DeviceNode(
+        device_id=data.device_id.strip(),
+        name=data.name.strip(),
+        classroom_id=data.classroom_id,
+        device_type=data.device_type.strip(),
+        camera_capture_url=data.camera_capture_url,
+        api_key_hash=hash_device_key(raw_key),
+        is_active=True,
+        created_at=utcnow(),
+    )
+    db.add(device)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Device id already exists", 409) from exc
+    write_audit(db, actor_id, "device.created", "device", device.id, {"device_id": device.device_id})
+    db.commit()
+    db.refresh(device)
+    payload = device_payload(db, device)
+    payload["api_key"] = raw_key
+    return payload, raw_key
+
+
+def update_device(db: Session, device_pk: int, data, actor_id: int) -> dict:
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    clear = changes.pop("clear_classroom", False)
+    if clear:
+        device.classroom_id = None
+    if "classroom_id" in changes and changes["classroom_id"] is not None:
+        _require_classroom(db, changes["classroom_id"])
+        device.classroom_id = changes["classroom_id"]
+    for key in ("name", "device_type", "camera_capture_url", "is_active"):
+        if key in changes:
+            value = changes[key]
+            setattr(device, key, value.strip() if isinstance(value, str) else value)
+    write_audit(db, actor_id, "device.updated", "device", device.id, {"device_id": device.device_id})
+    db.commit()
+    db.refresh(device)
+    return device_payload(db, device)
+
+
+def deactivate_device(db: Session, device_pk: int, actor_id: int) -> dict:
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    device.is_active = False
+    write_audit(db, actor_id, "device.deactivated", "device", device.id, {"device_id": device.device_id})
+    db.commit()
+    db.refresh(device)
+    return device_payload(db, device)
+
+
+def rotate_device_key(db: Session, device_pk: int, actor_id: int) -> dict:
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    raw_key = generate_device_api_key()
+    device.api_key_hash = hash_device_key(raw_key)
+    write_audit(db, actor_id, "device.key_rotated", "device", device.id, {"device_id": device.device_id})
+    db.commit()
+    db.refresh(device)
+    payload = device_payload(db, device)
+    payload["api_key"] = raw_key
+    return payload
+
+
+def list_devices(db: Session, q: str | None, is_active: bool | None, classroom_id: int | None, page: int, page_size: int):
+    stmt = select(DeviceNode)
+    if q:
+        stmt = stmt.where(contains(DeviceNode.device_id, q) | contains(DeviceNode.name, q))
+    if is_active is not None:
+        stmt = stmt.where(DeviceNode.is_active.is_(is_active))
+    if classroom_id is not None:
+        stmt = stmt.where(DeviceNode.classroom_id == classroom_id)
+    stmt = stmt.order_by(DeviceNode.created_at.desc())
+    rows, total, page, page_size, pages = paginate(db, stmt, page, page_size)
+    return [device_payload(db, row) for row in rows], total, page, page_size, pages
+
+
+def get_device(db: Session, device_pk: int) -> dict:
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    return device_payload(db, device)
+
+
+def _card_payload(db: Session, card: RFIDCard) -> dict:
+    student = db.get(Student, card.student_id)
+    return {
+        "id": card.id,
+        "student_id": card.student_id,
+        "student_number": student.student_number if student else None,
+        "student_name": f"{student.first_name} {student.last_name}" if student else None,
+        "card_uid": card.card_uid,
+        "is_active": card.is_active,
+        "assigned_at": card.assigned_at,
+    }
+
+
+def assign_card(db: Session, student_id: int, card_uid: str, replace: bool, actor_id: int) -> dict:
+    student = db.get(Student, student_id)
+    if student is None or not student.is_active:
+        raise AppError("Student not found", 404)
+    try:
+        uid = normalize_card_uid(card_uid)
+    except ValueError as exc:
+        raise AppError(str(exc), 422) from exc
+    existing = db.scalar(select(RFIDCard).where(RFIDCard.card_uid == uid))
+    if existing is not None and existing.is_active and existing.student_id != student_id:
+        raise AppError("Card UID is already assigned", 409)
+    if existing is not None and existing.is_active and existing.student_id == student_id:
+        raise AppError("Card is already assigned to this student", 409)
+    active_cards = db.scalars(select(RFIDCard).where(RFIDCard.student_id == student_id, RFIDCard.is_active.is_(True))).all()
+    other_active = [card for card in active_cards if existing is None or card.id != existing.id]
+    if other_active and not replace:
+        raise AppError("Student already has an active card", 409)
+    if replace:
+        for card in other_active:
+            card.is_active = False
+            write_audit(db, actor_id, "rfid.deactivated", "rfid_card", card.id, {"card_uid": card.card_uid, "reason": "replaced"})
+    if existing is None:
+        card = RFIDCard(student_id=student_id, card_uid=uid, is_active=True, assigned_at=utcnow())
+        db.add(card)
+        db.flush()
+    else:
+        card = existing
+        card.student_id = student_id
+        card.is_active = True
+        card.assigned_at = utcnow()
+    write_audit(db, actor_id, "rfid.assigned", "rfid_card", card.id, {"card_uid": uid, "student_id": student_id})
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Card UID is already assigned", 409) from exc
+    db.refresh(card)
+    return _card_payload(db, card)
+
+
+def update_card(db: Session, card_id: int, data, actor_id: int) -> dict:
+    card = db.get(RFIDCard, card_id)
+    if card is None:
+        raise AppError("RFID card not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    if "student_id" in changes and changes["student_id"] is not None:
+        student = db.get(Student, changes["student_id"])
+        if student is None or not student.is_active:
+            raise AppError("Student not found", 404)
+        if changes["student_id"] != card.student_id:
+            other = db.scalar(
+                select(RFIDCard).where(
+                    RFIDCard.student_id == changes["student_id"],
+                    RFIDCard.is_active.is_(True),
+                    RFIDCard.id != card.id,
+                )
+            )
+            if other is not None and (changes.get("is_active", card.is_active)):
+                raise AppError("Student already has an active card", 409)
+            card.student_id = changes["student_id"]
+            card.assigned_at = utcnow()
+    if "is_active" in changes and changes["is_active"] is not None:
+        card.is_active = changes["is_active"]
+    action = "rfid.updated" if card.is_active else "rfid.deactivated"
+    write_audit(db, actor_id, action, "rfid_card", card.id, {"card_uid": card.card_uid, "student_id": card.student_id})
+    db.commit()
+    db.refresh(card)
+    return _card_payload(db, card)
+
+
+def deactivate_card(db: Session, card_id: int, actor_id: int) -> dict:
+    card = db.get(RFIDCard, card_id)
+    if card is None:
+        raise AppError("RFID card not found", 404)
+    card.is_active = False
+    write_audit(db, actor_id, "rfid.deactivated", "rfid_card", card.id, {"card_uid": card.card_uid})
+    db.commit()
+    db.refresh(card)
+    return _card_payload(db, card)
+
+
+def list_cards(db: Session, q: str | None, student_id: int | None, is_active: bool | None, page: int, page_size: int):
+    stmt = select(RFIDCard)
+    if student_id is not None:
+        stmt = stmt.where(RFIDCard.student_id == student_id)
+    if is_active is not None:
+        stmt = stmt.where(RFIDCard.is_active.is_(is_active))
+    if q:
+        try:
+            uid = normalize_card_uid(q)
+            stmt = stmt.where(RFIDCard.card_uid.contains(uid))
+        except ValueError:
+            stmt = stmt.where(contains(RFIDCard.card_uid, q))
+    stmt = stmt.order_by(RFIDCard.assigned_at.desc())
+    rows, total, page, page_size, pages = paginate(db, stmt, page, page_size)
+    return [_card_payload(db, row) for row in rows], total, page, page_size, pages
+
+
+def create_user(db: Session, data, actor_id: int) -> User:
+    user = User(
+        full_name=data.full_name.strip(),
+        email=str(data.email).lower(),
+        password_hash=hash_password(data.password),
+        role=data.role,
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Email already exists", 409) from exc
+    write_audit(db, actor_id, "user.created", "user", user.id, {"email": user.email, "role": user.role})
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def update_user(db: Session, user_id: int, data, actor: User) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise AppError("User not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("is_active") is False:
+        if user.id == actor.id:
+            raise AppError("You cannot deactivate your own account", 409)
+        if user.role == "administrator" and user.is_active and _active_admin_count(db) <= 1:
+            raise AppError("The last administrator cannot be deactivated", 409)
+    if "role" in changes and changes["role"] and user.role == "administrator" and changes["role"] != "administrator":
+        if _active_admin_count(db) <= 1:
+            raise AppError("The last administrator cannot change role", 409)
+    for key, value in changes.items():
+        setattr(user, key, value.strip() if isinstance(value, str) else value)
+    user.updated_at = utcnow()
+    write_audit(db, actor.id, "user.updated", "user", user.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def list_users(db: Session, page: int, page_size: int):
+    stmt = select(User).order_by(User.created_at.desc())
+    return paginate(db, stmt, page, page_size)
+
+
+def _active_admin_count(db: Session) -> int:
+    return len(db.scalars(select(User).where(User.role == "administrator", User.is_active.is_(True))).all())
