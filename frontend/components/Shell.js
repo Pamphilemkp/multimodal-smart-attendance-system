@@ -8,7 +8,9 @@ import { useSession } from "./Session";
 
 const LINKS = [
   ["/overview", "Overview"],
+  ["/teaching", "My classes"],
   ["/students", "Students"],
+  ["/academics", "Academics"],
   ["/rfid", "RFID cards"],
   ["/classrooms", "Classrooms"],
   ["/devices", "Devices"],
@@ -23,7 +25,8 @@ export default function Shell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const links = user?.features?.dev_rfid_simulation ? [...LINKS, ["/dev/simulate", "RFID simulation"]] : LINKS;
+  const visible = LINKS.filter(([href]) => user.role === "administrator" || href !== "/academics");
+  const links = user?.features?.dev_rfid_simulation ? [...visible, ["/dev/simulate", "Development Simulation"]] : visible;
 
   async function logout() {
     try {

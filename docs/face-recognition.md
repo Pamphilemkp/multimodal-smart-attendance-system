@@ -74,6 +74,12 @@ Pytest injects a scripted adapter at the service boundary. That adapter is ident
 
 The real adapter is still constructed in two tests: one with an empty model directory, which must return an error rather than a match, and one with the zoo files present, which must return `no_face` for a blank image. CI skips the second test when the ONNX files are not installed. The dashboard shows the adapter's own message, either operational or needs configuration.
 
+## Webcam in the development simulator
+
+The Development Simulation page can open `navigator.mediaDevices.getUserMedia`, show a preview, wait three seconds, and POST one JPEG to `POST /api/v1/verification/{session_id}/image`. The browser does not choose the student and does not decide the match. The session id came from the RFID scan. The server still compares only that student's templates and does not store the JPEG. Tracks are stopped when verification finishes, the panel closes, or the page is left.
+
+Browsers expose the camera on `http://localhost` (or `http://127.0.0.1`) and on HTTPS. Another plain `http` origin is blocked by the browser. A missing camera, a denied permission, or a camera that is already in use is reported in the page. Those cases are not a face mismatch.
+
 ## Enrollment
 
 An administrator submits a JPEG or PNG with `consent_acknowledged` set. The same detector rules apply. The consent row records purpose `attendance_verification`, the actor, and the time. Deleting the enrollment deletes templates and revokes consent. Multiple active templates for one student are allowed; verification keeps the best cosine score against that student only.

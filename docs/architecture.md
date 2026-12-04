@@ -33,7 +33,9 @@ Staff routes require the access cookie. Mutations also require the double-submit
 
 The card selects the student. The face check loads templates for that student and that model only. The comparison function never receives another student's embedding.
 
-A match and the attendance insert run in one transaction. The unique key is the student, the classroom, and the school-local date (`period_key`). A conflict rolls the insert back and returns `ALREADY_MARKED`. The verification session is still completed, so a retry of the same image does not create a second row.
+A match and the attendance insert run in one transaction. The official time is the server UTC instant when the RFID request was accepted (`rfid_scanned_at`). Face verification later stores `verified_at` and `recorded_at` without replacing that instant. Display uses `SCHOOL_TIMEZONE` (`Asia/Nicosia` unless configured otherwise) through IANA `zoneinfo`.
+
+An RFID scan is accepted only when the device's classroom has one open attendance session and the student is enrolled in that session's class and course. Opening a session does not insert attendance. New rows are unique per student and session (`attendance_session_id`, and `period_key` of the form `session:<id>`). Rows created before sessions remain unique per student, classroom, and school-local date. A conflict returns `ALREADY_MARKED`.
 
 `device_events` is unique on `(device_node_id, event_id)`. A repeated event returns the stored response and does not open a second session.
 

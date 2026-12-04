@@ -8,7 +8,7 @@ FastAPI service for the Multimodal Smart Attendance System. The root [README](..
 py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 python -m alembic upgrade head
 python -m app.scripts.bootstrap_admin
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -18,7 +18,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## Migrations
 
-Alembic scripts are in `app/db/migrations`. The first revision is `0001_initial`.
+Alembic scripts are in `app/db/migrations`. `0001_initial` creates the original tables. `0002_academic` adds classes, courses, timetables, attendance sessions, and the official RFID timestamp columns. Both are forward-only additions.
 
 ```powershell
 python -m alembic upgrade head

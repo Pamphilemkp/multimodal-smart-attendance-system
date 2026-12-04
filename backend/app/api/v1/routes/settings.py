@@ -45,6 +45,7 @@ def _settings_out(db: Session) -> dict:
         "max_image_bytes": runtime.max_image_bytes,
         "dev_rfid_simulation": settings.simulation_enabled,
         "environment": settings.environment,
+        "late_grace_minutes": settings.late_grace_minutes,
         "recognition": _recognition(db),
     }
 

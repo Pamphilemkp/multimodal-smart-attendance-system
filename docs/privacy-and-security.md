@@ -24,7 +24,7 @@ Students who cannot or should not use biometrics still need a way to be marked p
 
 - Staff sessions are HttpOnly cookies. The access token expires (default 15 minutes). The refresh token expires (default 7 days) and is revoked on logout.
 - Cookie mutations require a double-submit CSRF token. Device calls use the API key and are exempt from that cookie.
-- Teachers read records and can record manual attendance. Administrators change enrollment, cards, devices, and settings.
+- Teachers read records, can record manual attendance, and can open or close a session only for a class and course they are assigned to. Administrators change enrollment, cards, devices, classes, courses, timetables, and settings, and can correct a record with a reason. A correction does not rewrite `rfid_scanned_at`.
 - Login is rate-limited. Errors shown to clients are short messages, not stack traces.
 - CORS origins come from `CORS_ORIGINS`. A wildcard origin is rejected because cookies are used.
 - `COOKIE_SECURE` must be true when the site is served over HTTPS.
@@ -39,7 +39,7 @@ The school decides how long attendance rows, audit rows, and templates are kept.
 - The cosine threshold is uncalibrated until the school runs the procedure in [face-recognition.md](face-recognition.md).
 - A stolen device API key can submit scans until an administrator rotates it.
 - Serial RFID, if enabled, trusts the machine that owns the COM port. Keep that port on a machine the school controls.
-- The development RFID page calls the real scan service. It is forced off when `ENVIRONMENT=production`.
+- The Development Simulation page calls the real scan service with the administrator session. It does not receive device API keys. It is off unless `DEV_RFID_SIMULATION=true`, and it is forced off when `ENVIRONMENT=production`.
 
 ## Logging
 

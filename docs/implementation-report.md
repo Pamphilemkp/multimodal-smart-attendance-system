@@ -125,3 +125,11 @@ The developer machine is Python 3.14.7. This workspace used 3.14.10. Both are CP
 | Electronics protocol | Done, [device-communication-protocol.md](device-communication-protocol.md) |
 
 Hardware integration is not done.
+
+## Academic sessions (later change)
+
+Revision `0002_academic` adds classes, courses, enrollments, teacher assignments, timetable entries, attendance sessions, RFID card history, and the official timestamp columns. It was applied to a copy of `backend/data/attendance.db` and then to that file. Existing rows were kept: 1 user, 5 students, 1 RFID card, 3 devices, 0 attendance records, before and after. The file was not deleted.
+
+New attendance is unique per student and session. Older rows stay unique per student, classroom, and school-local date. The RFID time is the server clock at scan time. Display uses `Asia/Nicosia` through `zoneinfo` and `tzdata`.
+
+A later pytest run, `cd backend` then `.venv/bin/python -m pytest --tb=line`, reported `40 passed, 1 warning`. The warning is the same Starlette `httpx` notice. There were 0 failures and 0 skips. `npm run lint` in `frontend` exited 0. `npm run build` compiled Next.js 16.5.0 and listed the new `/teaching` and `/academics` routes. The dashboard was not exercised in a browser during this later change.

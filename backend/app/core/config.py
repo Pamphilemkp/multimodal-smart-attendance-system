@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
 
     school_timezone: str = "Asia/Nicosia"
+    late_grace_minutes: int = 5
     verification_session_seconds: int = 30
     camera_capture_delay_ms: int = 800
     camera_timeout_seconds: float = 8
@@ -63,6 +64,22 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_full_name: str = ""
     admin_password: str = ""
+
+    @field_validator("school_timezone")
+    @classmethod
+    def _timezone(cls, value: str) -> str:
+        from app.core.timeutil import require_zone
+
+        cleaned = value.strip()
+        require_zone(cleaned)
+        return cleaned
+
+    @field_validator("late_grace_minutes")
+    @classmethod
+    def _grace(cls, value: int) -> int:
+        if value < 0 or value > 180:
+            raise ValueError("LATE_GRACE_MINUTES must be between 0 and 180")
+        return value
 
     @field_validator("cookie_samesite")
     @classmethod

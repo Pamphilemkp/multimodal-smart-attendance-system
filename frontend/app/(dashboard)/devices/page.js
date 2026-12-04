@@ -16,6 +16,7 @@ export default function DevicesPage() {
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(EMPTY);
   const [secret, setSecret] = useState("");
+  const [events, setEvents] = useState(null);
 
   async function load() {
     const [devices, classrooms] = await Promise.all([
@@ -108,12 +109,29 @@ export default function DevicesPage() {
                   <td className="max-w-xs truncate px-3 py-2">{device.camera_capture_url || "Not set"}</td>
                   <td className="px-3 py-2">{device.last_seen_at ? device.last_seen_at.replace("T", " ").slice(0, 19) : "Never"}</td>
                   <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>
-                  <td className="px-3 py-2 text-right">{admin && device.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(device.id)}>Deactivate</button>}</td>
+                  <td className="px-3 py-2 text-right space-x-3">
+                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
+                    {admin && device.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(device.id)}>Deactivate</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {events && (
+        <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Recent device activity</h2>
+            <button type="button" className="text-slate-500" onClick={() => setEvents(null)}>Close</button>
+          </div>
+          {events.length === 0 && <p className="text-slate-500">No scans recorded for this device.</p>}
+          <ul className="space-y-1">
+            {events.map((item) => (
+              <li key={item.id}>{item.created_at?.replace("T", " ").slice(0, 19)} · {item.event_type} · {item.result_code || item.processing_status}</li>
+            ))}
+          </ul>
+        </section>
       )}
       {secret && (
         <Modal title="Device API key" onClose={() => setSecret("")}>

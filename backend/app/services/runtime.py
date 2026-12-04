@@ -28,6 +28,7 @@ FLOAT_KEYS = {
 @dataclass
 class RuntimeConfig:
     school_timezone: str
+    late_grace_minutes: int
     verification_session_seconds: int
     camera_capture_delay_ms: int
     camera_timeout_seconds: float
@@ -41,6 +42,7 @@ class RuntimeConfig:
 def _defaults(settings: Settings) -> RuntimeConfig:
     return RuntimeConfig(
         school_timezone=settings.school_timezone,
+        late_grace_minutes=settings.late_grace_minutes,
         verification_session_seconds=settings.verification_session_seconds,
         camera_capture_delay_ms=settings.camera_capture_delay_ms,
         camera_timeout_seconds=settings.camera_timeout_seconds,

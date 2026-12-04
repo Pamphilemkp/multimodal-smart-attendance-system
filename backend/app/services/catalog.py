@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.core.security import generate_device_api_key, hash_device_key, hash_password
 from app.core.timeutil import as_utc, utcnow
 from app.core.uid import normalize_card_uid
-from app.models import Classroom, DeviceNode, RFIDCard, Student, User
+from app.models import Classroom, DeviceEvent, DeviceNode, RFIDCard, RfidCardEvent, Student, User
 from app.services.audit import write_audit
 from app.services.listing import contains, paginate, sort_column
 from app.services.runtime import get_runtime
@@ -357,16 +357,21 @@ def assign_card(db: Session, student_id: int, card_uid: str, replace: bool, acto
     if replace:
         for card in other_active:
             card.is_active = False
+            _rfid_event(db, card, "replaced", actor_id, "Deactivated because a replacement card was assigned")
             write_audit(db, actor_id, "rfid.deactivated", "rfid_card", card.id, {"card_uid": card.card_uid, "reason": "replaced"})
     if existing is None:
         card = RFIDCard(student_id=student_id, card_uid=uid, is_active=True, assigned_at=utcnow())
         db.add(card)
         db.flush()
+        _rfid_event(db, card, "assigned", actor_id, None)
     else:
+        previous = existing.student_id
         card = existing
         card.student_id = student_id
         card.is_active = True
         card.assigned_at = utcnow()
+        action = "reassigned" if previous != student_id else "assigned"
+        _rfid_event(db, card, action, actor_id, None if previous == student_id else f"previous_student_id={previous}")
     write_audit(db, actor_id, "rfid.assigned", "rfid_card", card.id, {"card_uid": uid, "student_id": student_id})
     try:
         db.commit()
@@ -401,6 +406,7 @@ def update_card(db: Session, card_id: int, data, actor_id: int) -> dict:
     if "is_active" in changes and changes["is_active"] is not None:
         card.is_active = changes["is_active"]
     action = "rfid.updated" if card.is_active else "rfid.deactivated"
+    _rfid_event(db, card, "updated" if card.is_active else "deactivated", actor_id, None)
     write_audit(db, actor_id, action, "rfid_card", card.id, {"card_uid": card.card_uid, "student_id": card.student_id})
     db.commit()
     db.refresh(card)
@@ -412,6 +418,7 @@ def deactivate_card(db: Session, card_id: int, actor_id: int) -> dict:
     if card is None:
         raise AppError("RFID card not found", 404)
     card.is_active = False
+    _rfid_event(db, card, "deactivated", actor_id, None)
     write_audit(db, actor_id, "rfid.deactivated", "rfid_card", card.id, {"card_uid": card.card_uid})
     db.commit()
     db.refresh(card)
@@ -433,6 +440,38 @@ def list_cards(db: Session, q: str | None, student_id: int | None, is_active: bo
     stmt = stmt.order_by(RFIDCard.assigned_at.desc())
     rows, total, page, page_size, pages = paginate(db, stmt, page, page_size)
     return [_card_payload(db, row) for row in rows], total, page, page_size, pages
+
+
+def card_history(db: Session, card_id: int) -> list[RfidCardEvent]:
+    card = db.get(RFIDCard, card_id)
+    if card is None:
+        raise AppError("RFID card not found", 404)
+    return db.scalars(
+        select(RfidCardEvent).where(RfidCardEvent.card_uid == card.card_uid).order_by(RfidCardEvent.created_at.desc())
+    ).all()
+
+
+def device_events(db: Session, device_pk: int, limit: int = 20) -> list[DeviceEvent]:
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    return db.scalars(
+        select(DeviceEvent).where(DeviceEvent.device_node_id == device.id).order_by(DeviceEvent.created_at.desc()).limit(limit)
+    ).all()
+
+
+def _rfid_event(db: Session, card: RFIDCard, action: str, actor_id: int, note: str | None) -> None:
+    db.add(
+        RfidCardEvent(
+            card_id=card.id,
+            card_uid=card.card_uid,
+            student_id=card.student_id,
+            action=action,
+            note=note,
+            actor_user_id=actor_id,
+            created_at=utcnow(),
+        )
+    )
 
 
 def create_user(db: Session, data, actor_id: int) -> User:

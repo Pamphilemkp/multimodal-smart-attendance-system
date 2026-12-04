@@ -20,6 +20,7 @@ from app.db.session import get_session_factory
 from app.models import AttendanceRecord, AuditLog, FaceTemplate, VerificationSession
 from app.recognition.opencv_sface import OpenCvSFaceAdapter
 from tests.conftest import PASSWORD, attendance_count, csrf_headers, delete, login, make_user, patch, post, put
+from tests.factories import open_manual_session
 from tests.fakes import make_tagged_png, read_tag
 
 
@@ -233,6 +234,7 @@ def test_verification_flow(client, admin):
     assert "embedding" not in enrolled.text
     grace_face = _enroll(client, grace["id"], "embed:BBB")
     assert grace_face.status_code == 201, grace_face.text
+    open_manual_session(client, _room["id"], [ada["id"]])
     status = client.get(f"/api/v1/students/{ada['id']}/face/status")
     assert status.json()["enrolled"] is True
     assert status.json()["consent_purpose"] == "attendance_verification"
@@ -293,8 +295,8 @@ def test_verification_flow(client, admin):
     assert staff.json()["face_similarity"] == pytest.approx(0.91)
 
     again = _scan(client, device["api_key"], "AAAA1111", "evt-again")
-    duplicate = _image(client, device["api_key"], again.json()["session_id"], "probe:AAA")
-    assert duplicate.json()["result_code"] == "ALREADY_MARKED"
+    assert again.json()["result_code"] == "ALREADY_MARKED"
+    assert again.json()["attendance_created"] is False
     assert attendance_count() == 1
 
     listed = client.get("/api/v1/attendance")
@@ -308,6 +310,7 @@ def test_expiry_camera_and_invalid_image(client, admin):
     ada = _student(client, "S100", "Ada", "Lovelace")
     assert _card(client, ada["id"], "AAAA1111").status_code == 201
     assert _enroll(client, ada["id"], "embed:AAA").status_code == 201
+    open_manual_session(client, _room["id"], [ada["id"]])
     pending = _scan(client, device["api_key"], "AAAA1111", "evt-expire")
     db = get_session_factory()()
     try:
@@ -359,6 +362,7 @@ def test_manual_override_and_face_delete(client, admin):
     ada = _student(client, "S100", "Ada", "Lovelace")
     assert _card(client, ada["id"], "AAAA1111").status_code == 201
     assert _enroll(client, ada["id"], "embed:AAA").status_code == 201
+    open_manual_session(client, room["id"], [ada["id"]])
     failed = _scan(client, device["api_key"], "AAAA1111", "evt-fail")
     mismatch = _image(client, device["api_key"], failed.json()["session_id"], "probe:BBB")
     assert mismatch.json()["result_code"] == "FACE_MISMATCH"
@@ -437,6 +441,7 @@ def test_dev_simulation_uses_same_service(client, admin):
     _room, _device = _world(client)
     ada = _student(client, "S100", "Ada", "Lovelace")
     assert _card(client, ada["id"], "AAAA1111").status_code == 201
+    open_manual_session(client, _room["id"], [ada["id"]])
     simulated = post(
         client,
         "/api/v1/dev/rfid/simulate",
@@ -468,6 +473,7 @@ def test_dashboard_and_reports(client, admin):
     ada = _student(client, "S100", "Ada", "Lovelace")
     assert _card(client, ada["id"], "AAAA1111").status_code == 201
     assert _enroll(client, ada["id"], "embed:AAA").status_code == 201
+    open_manual_session(client, room["id"], [ada["id"]])
     scan = _scan(client, device["api_key"], "AAAA1111", "evt-report")
     assert _image(client, device["api_key"], scan.json()["session_id"], "probe:AAA").json()["result_code"] == "FACE_VERIFIED"
     dashboard = client.get("/api/v1/dashboard/summary")
@@ -505,6 +511,7 @@ def test_capture_delay_is_awaited(client, admin, monkeypatch):
         _room, device = _world(client)
         ada = _student(client, "S100", "Ada", "Lovelace")
         assert _card(client, ada["id"], "AAAA1111").status_code == 201
+        open_manual_session(client, _room["id"], [ada["id"]])
         pending = _scan(client, device["api_key"], "AAAA1111", "evt-delay")
         response = client.post(
             f"/api/v1/verification/{pending.json()['session_id']}/capture",

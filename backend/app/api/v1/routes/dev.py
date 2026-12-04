@@ -14,10 +14,25 @@ router = APIRouter(dependencies=[Depends(require_csrf)])
 
 
 @router.post("/dev/rfid/simulate", response_model=DeviceStatusOut)
-def simulate(body: RfidScanIn, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+def simulate(body: RfidScanIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Development-only entry point. It authenticates the administrator, not a device key.
+
+    The selected device supplies the classroom. The API key is never read or returned.
+    """
     if not get_settings().simulation_enabled:
-        raise AppError("Development RFID simulation is disabled", 404)
+        raise AppError(
+            "Development RFID simulation is disabled. Set DEV_RFID_SIMULATION=true in backend/.env and restart the API. "
+            "Production ignores this flag.",
+            404,
+        )
     device = db.scalar(select(DeviceNode).where(DeviceNode.device_id == body.device_id, DeviceNode.is_active.is_(True)))
     if device is None:
         raise AppError("Device not found", 404)
-    return process_scan(db, device.id, body.event_id, body.card_uid)
+    return process_scan(
+        db,
+        device.id,
+        body.event_id,
+        body.card_uid,
+        source="development_simulation",
+        actor_user_id=user.id,
+    )

@@ -1,5 +1,10 @@
-# Secrets and local environment
+# Secrets and local environment.
+# Tracked templates are *.env.example only. Real env files stay on the machine.
 .env
+.env.local
+.env.development.local
+.env.production.local
+.env.test.local
 .env.*
 !.env.example
 *.pem

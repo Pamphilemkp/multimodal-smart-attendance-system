@@ -51,3 +51,17 @@ def day_bounds(local_day: date, zone_name: str) -> tuple[datetime, datetime]:
 
 def format_local(moment: datetime, zone_name: str) -> str:
     return to_zone(moment, zone_name).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def combine_local(day: date, clock: time, zone_name: str) -> datetime:
+    """School-local wall time to timezone-aware UTC. DST comes from the IANA zone."""
+    zone = require_zone(zone_name)
+    local = datetime.combine(day, clock, tzinfo=zone)
+    return local.astimezone(timezone.utc)
+
+
+def weekday_name(day_index: int) -> str:
+    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    if day_index < 0 or day_index > 6:
+        raise ValueError("day_of_week must be 0 (Monday) through 6 (Sunday)")
+    return names[day_index]

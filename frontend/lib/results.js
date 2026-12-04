@@ -7,8 +7,13 @@ export const RESULT_HELP = {
   MULTIPLE_FACES_DETECTED: "More than one face was in the frame, so nobody was verified.",
   CAMERA_ERROR: "The camera could not be reached, or the uploaded bytes were not a valid image.",
   SESSION_EXPIRED: "The verification window closed before the check finished.",
-  ALREADY_MARKED: "This student already has attendance for this classroom today. A second record was not created.",
+  ALREADY_MARKED: "This student already has attendance for this session. A second record was not created.",
   DEVICE_ERROR: "The device or the recognition service could not complete the check.",
+  NO_ACTIVE_SESSION: "No attendance session is open in this classroom. Nothing was recorded.",
+  STUDENT_NOT_ENROLLED: "The card's student is not in this session's class and course.",
+  SESSION_CLOSED: "The attendance session is closed. A new present record was not created.",
+  CLASSROOM_MISMATCH: "The device is not assigned to the session's classroom.",
+  AMBIGUOUS_SESSION: "More than one session is open in this classroom, so the course was not guessed.",
 };
 
 export function badgeClass(code) {

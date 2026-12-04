@@ -16,3 +16,4 @@ pyserial==3.5
 PyJWT==2.15.1
 python-multipart==0.0.34
 email-validator==2.4.0
+tzdata==2025.2

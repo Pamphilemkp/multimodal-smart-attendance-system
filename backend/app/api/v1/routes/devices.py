@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
-from app.schemas.dto import DeviceCreated, DeviceIn, DeviceOut, DevicePage, DeviceUpdate
+from app.schemas.dto import DeviceCreated, DeviceEventOut, DeviceIn, DeviceOut, DevicePage, DeviceUpdate
 from app.services import catalog
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
@@ -43,6 +43,11 @@ def update_device(device_pk: int, body: DeviceUpdate, user: User = Depends(requi
 @router.delete("/devices/{device_pk}", response_model=DeviceOut)
 def delete_device(device_pk: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_device(db, device_pk, user.id)
+
+
+@router.get("/devices/{device_pk}/events", response_model=list[DeviceEventOut])
+def device_events(device_pk: int, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return catalog.device_events(db, device_pk)
 
 
 @router.post("/devices/{device_pk}/rotate-key", response_model=DeviceCreated)

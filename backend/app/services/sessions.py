@@ -1,0 +1,406 @@
+"""Open and close attendance sessions. Opening a session does not mark anyone present."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError
+from app.core.result_codes import SESSION_CLOSED, display_for
+from app.core.timeutil import combine_local, format_local, local_date, utcnow, weekday_name
+from app.models import (
+    AttendanceRecord,
+    AttendanceSession,
+    Classroom,
+    Course,
+    SchoolClass,
+    Student,
+    TimetableEntry,
+    User,
+    VerificationSession,
+)
+from app.services.academic import require_session_manager, visible_class_ids
+from app.services.audit import write_audit
+from app.services.runtime import get_runtime
+
+
+def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, bool]:
+    """Return the session and whether it was created now.
+
+    A second Start on the same timetable slot returns the session that is already open.
+    """
+    runtime = get_runtime(db)
+    zone = runtime.school_timezone
+    today = local_date(utcnow(), zone)
+    if data.timetable_entry_id is not None:
+        entry = db.get(TimetableEntry, data.timetable_entry_id)
+        if entry is None or not entry.is_active:
+            raise AppError("Timetable entry not found", 404)
+        session_day = data.session_date or today
+        if session_day.weekday() != entry.day_of_week:
+            raise AppError(f"This lesson is scheduled on {weekday_name(entry.day_of_week)}, not {weekday_name(session_day.weekday())}", 409)
+        if entry.valid_from and session_day < entry.valid_from:
+            raise AppError("This timetable entry is not valid on that date", 409)
+        if entry.valid_until and session_day > entry.valid_until:
+            raise AppError("This timetable entry is not valid on that date", 409)
+        require_session_manager(db, actor, entry.course_id, entry.school_class_id)
+        existing = db.scalar(
+            select(AttendanceSession).where(
+                AttendanceSession.timetable_entry_id == entry.id,
+                AttendanceSession.session_date == session_day,
+                AttendanceSession.status.in_(("scheduled", "open", "closed")),
+            )
+        )
+        if existing is not None and existing.status == "open":
+            return existing, False
+        if existing is not None and existing.status == "closed":
+            raise AppError("This lesson was already closed for that date", 409)
+        if existing is not None and existing.status == "scheduled":
+            _ensure_no_other_open(db, existing.classroom_id, existing.school_class_id, existing.id)
+            _mark_open(db, existing, actor, "attendance_session.opened")
+            db.commit()
+            db.refresh(existing)
+            return existing, False
+        _ensure_no_other_open(db, entry.classroom_id, entry.school_class_id, None)
+        starts = combine_local(session_day, entry.start_time, zone)
+        ends = combine_local(session_day, entry.end_time, zone)
+        row = _insert(
+            db,
+            course_id=entry.course_id,
+            school_class_id=entry.school_class_id,
+            teacher_user_id=entry.teacher_user_id,
+            classroom_id=entry.classroom_id,
+            timetable_entry_id=entry.id,
+            session_date=session_day,
+            starts_at=starts,
+            ends_at=ends,
+            actor=actor,
+            activation_mode="timetable",
+            manual_reason=None,
+            action="attendance_session.opened",
+        )
+        return row, True
+
+    if data.course_id is None or data.school_class_id is None or data.classroom_id is None:
+        raise AppError("Manual activation requires a course, class, and classroom", 422)
+    reason = (data.manual_reason or "").strip()
+    if len(reason) < 8:
+        raise AppError("Manual activation requires a reason of at least 8 characters", 422)
+    require_session_manager(db, actor, data.course_id, data.school_class_id)
+    course = db.get(Course, data.course_id)
+    school_class = db.get(SchoolClass, data.school_class_id)
+    room = db.get(Classroom, data.classroom_id)
+    if course is None or not course.is_active:
+        raise AppError("Course not found", 404)
+    if school_class is None or not school_class.is_active:
+        raise AppError("Class not found", 404)
+    if room is None or not room.is_active:
+        raise AppError("Classroom not found", 404)
+    session_day = data.session_date or today
+    start_clock = data.start_time or _local_clock(utcnow(), zone)
+    end_clock = data.end_time or _add_minutes(start_clock, 45)
+    if start_clock >= end_clock:
+        raise AppError("The end time must be after the start time", 422)
+    teacher_id = data.teacher_user_id or (actor.id if actor.role == "teacher" else None)
+    if teacher_id is not None:
+        teacher = db.get(User, teacher_id)
+        if teacher is None or not teacher.is_active:
+            raise AppError("Teacher not found", 404)
+    _ensure_no_other_open(db, room.id, school_class.id, None)
+    row = _insert(
+        db,
+        course_id=course.id,
+        school_class_id=school_class.id,
+        teacher_user_id=teacher_id,
+        classroom_id=room.id,
+        timetable_entry_id=None,
+        session_date=session_day,
+        starts_at=combine_local(session_day, start_clock, zone),
+        ends_at=combine_local(session_day, end_clock, zone),
+        actor=actor,
+        activation_mode="manual",
+        manual_reason=reason,
+        action="attendance_session.manual_open",
+    )
+    return row, True
+
+
+def close_session(db: Session, actor: User, session_id: int) -> AttendanceSession:
+    row = db.get(AttendanceSession, session_id)
+    if row is None:
+        raise AppError("Attendance session not found", 404)
+    require_session_manager(db, actor, row.course_id, row.school_class_id)
+    if row.status != "open":
+        raise AppError("Only an open session can be closed", 409)
+    now = utcnow()
+    row.status = "closed"
+    row.closed_at = now
+    row.closed_by_user_id = actor.id
+    row.updated_at = now
+    pending = db.scalars(
+        select(VerificationSession).where(
+            VerificationSession.attendance_session_id == row.id,
+            VerificationSession.status == "pending",
+        )
+    ).all()
+    for item in pending:
+        item.status = "completed"
+        item.completed_at = now
+        item.result_code = SESSION_CLOSED
+        item.result_message = display_for(SESSION_CLOSED)
+        item.attendance_created = False
+    write_audit(
+        db,
+        actor.id,
+        "attendance_session.closed",
+        "attendance_session",
+        row.id,
+        {"course_id": row.course_id, "school_class_id": row.school_class_id, "pending_checks": len(pending)},
+    )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def cancel_session(db: Session, actor: User, session_id: int, reason: str) -> AttendanceSession:
+    row = db.get(AttendanceSession, session_id)
+    if row is None:
+        raise AppError("Attendance session not found", 404)
+    require_session_manager(db, actor, row.course_id, row.school_class_id)
+    if row.status not in {"scheduled", "open"}:
+        raise AppError("This session cannot be cancelled", 409)
+    cleaned = reason.strip()
+    if len(cleaned) < 8:
+        raise AppError("A reason of at least 8 characters is required", 422)
+    now = utcnow()
+    row.status = "cancelled"
+    row.closed_at = now
+    row.closed_by_user_id = actor.id
+    row.updated_at = now
+    if row.manual_reason:
+        row.manual_reason = f"{row.manual_reason} | cancelled: {cleaned}"[:500]
+    else:
+        row.manual_reason = cleaned
+    write_audit(db, actor.id, "attendance_session.cancelled", "attendance_session", row.id, {"reason": cleaned})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def get_session(db: Session, user: User, session_id: int) -> AttendanceSession:
+    row = db.get(AttendanceSession, session_id)
+    if row is None:
+        raise AppError("Attendance session not found", 404)
+    _require_visible(db, user, row)
+    return row
+
+
+def list_sessions(db: Session, user: User, status: str | None, on_date: date | None, school_class_id: int | None, course_id: int | None):
+    stmt = select(AttendanceSession)
+    allowed = visible_class_ids(db, user)
+    if allowed is not None:
+        if not allowed:
+            stmt = stmt.where(AttendanceSession.teacher_user_id == user.id)
+        else:
+            stmt = stmt.where(or_(AttendanceSession.school_class_id.in_(allowed), AttendanceSession.teacher_user_id == user.id))
+    if status:
+        stmt = stmt.where(AttendanceSession.status == status)
+    if on_date is not None:
+        stmt = stmt.where(AttendanceSession.session_date == on_date)
+    if school_class_id is not None:
+        stmt = stmt.where(AttendanceSession.school_class_id == school_class_id)
+    if course_id is not None:
+        stmt = stmt.where(AttendanceSession.course_id == course_id)
+    return db.scalars(stmt.order_by(AttendanceSession.session_date.desc(), AttendanceSession.starts_at.desc())).all()
+
+
+def session_activity(db: Session, user: User, session_id: int) -> dict:
+    row = get_session(db, user, session_id)
+    records = db.scalars(
+        select(AttendanceRecord).where(AttendanceRecord.attendance_session_id == row.id).order_by(AttendanceRecord.id)
+    ).all()
+    checks = db.scalars(
+        select(VerificationSession)
+        .where(VerificationSession.attendance_session_id == row.id)
+        .order_by(VerificationSession.created_at.desc())
+    ).all()
+    return {"session": row, "records": records, "checks": checks}
+
+
+def teaching_board(db: Session, user: User) -> dict:
+    runtime = get_runtime(db)
+    zone = runtime.school_timezone
+    today = local_date(utcnow(), zone)
+    weekday = today.weekday()
+    class_ids = visible_class_ids(db, user)
+    entry_stmt = select(TimetableEntry).where(TimetableEntry.is_active.is_(True))
+    if user.role != "administrator":
+        if class_ids:
+            entry_stmt = entry_stmt.where(
+                or_(TimetableEntry.teacher_user_id == user.id, TimetableEntry.school_class_id.in_(class_ids))
+            )
+        else:
+            entry_stmt = entry_stmt.where(TimetableEntry.teacher_user_id == user.id)
+    entries = db.scalars(entry_stmt.order_by(TimetableEntry.day_of_week, TimetableEntry.start_time)).all()
+    week = []
+    monday = today - timedelta(days=weekday)
+    for offset in range(7):
+        day = monday + timedelta(days=offset)
+        day_entries = [entry for entry in entries if entry.day_of_week == day.weekday() and _entry_covers(entry, day)]
+        week.append({"date": day, "weekday": day.weekday(), "entries": day_entries})
+    open_rows = list_sessions(db, user, "open", None, None, None)
+    return {
+        "timezone": zone,
+        "school_today": today,
+        "weekday": weekday,
+        "entries": entries,
+        "week": week,
+        "open_sessions": open_rows,
+    }
+
+
+def pack_session(db: Session, row: AttendanceSession) -> dict:
+    runtime = get_runtime(db)
+    zone = runtime.school_timezone
+    course = db.get(Course, row.course_id)
+    school_class = db.get(SchoolClass, row.school_class_id)
+    room = db.get(Classroom, row.classroom_id)
+    teacher = db.get(User, row.teacher_user_id) if row.teacher_user_id else None
+    present = db.scalar(
+        select(func.count()).select_from(AttendanceRecord).where(AttendanceRecord.attendance_session_id == row.id)
+    ) or 0
+    return {
+        "id": row.id,
+        "course_id": row.course_id,
+        "course_code": course.code if course else "",
+        "course_name": course.name if course else "",
+        "school_class_id": row.school_class_id,
+        "school_class_code": school_class.code if school_class else "",
+        "school_class_name": school_class.name if school_class else "",
+        "teacher_user_id": row.teacher_user_id,
+        "teacher_name": teacher.full_name if teacher else None,
+        "classroom_id": row.classroom_id,
+        "classroom_code": room.code if room else "",
+        "classroom_name": room.name if room else "",
+        "timetable_entry_id": row.timetable_entry_id,
+        "session_date": row.session_date,
+        "starts_at": row.starts_at,
+        "ends_at": row.ends_at,
+        "starts_at_local": format_local(row.starts_at, zone),
+        "ends_at_local": format_local(row.ends_at, zone),
+        "timezone": zone,
+        "status": row.status,
+        "opened_at": row.opened_at,
+        "closed_at": row.closed_at,
+        "activation_mode": row.activation_mode,
+        "manual_reason": row.manual_reason,
+        "present_count": int(present),
+    }
+
+
+def pack_check(db: Session, row: VerificationSession, zone: str) -> dict:
+    student = db.get(Student, row.student_id)
+    return {
+        "session_id": row.id,
+        "student_id": row.student_id,
+        "student_number": student.student_number if student else None,
+        "student_name": f"{student.first_name} {student.last_name}" if student else None,
+        "status": row.status,
+        "result_code": row.result_code,
+        "result_message": row.result_message,
+        "rfid_scanned_at": row.rfid_scanned_at or row.created_at,
+        "rfid_scanned_at_local": format_local(row.rfid_scanned_at or row.created_at, zone),
+        "face_similarity": row.face_similarity,
+        "attendance_created": row.attendance_created,
+    }
+
+
+def _insert(db: Session, **kwargs) -> AttendanceSession:
+    actor = kwargs.pop("actor")
+    action = kwargs.pop("action")
+    now = utcnow()
+    row = AttendanceSession(
+        status="open",
+        opened_at=now,
+        opened_by_user_id=actor.id,
+        created_at=now,
+        updated_at=now,
+        **kwargs,
+    )
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+    except IntegrityError as exc:
+        raise AppError("Another attendance session is already open for this classroom or class", 409) from exc
+    write_audit(
+        db,
+        actor.id,
+        action,
+        "attendance_session",
+        row.id,
+        {
+            "course_id": row.course_id,
+            "school_class_id": row.school_class_id,
+            "classroom_id": row.classroom_id,
+            "activation_mode": row.activation_mode,
+            "session_date": row.session_date.isoformat(),
+        },
+    )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def _mark_open(db: Session, row: AttendanceSession, actor: User, action: str) -> None:
+    now = utcnow()
+    row.status = "open"
+    row.opened_at = now
+    row.opened_by_user_id = actor.id
+    row.updated_at = now
+    write_audit(db, actor.id, action, "attendance_session", row.id, {"course_id": row.course_id, "school_class_id": row.school_class_id})
+
+
+def _ensure_no_other_open(db: Session, classroom_id: int, school_class_id: int, ignore_id: int | None) -> None:
+    room_open = db.scalar(
+        select(AttendanceSession).where(AttendanceSession.classroom_id == classroom_id, AttendanceSession.status == "open")
+    )
+    if room_open is not None and room_open.id != ignore_id:
+        raise AppError("Another attendance session is already open in this classroom", 409)
+    class_open = db.scalar(
+        select(AttendanceSession).where(AttendanceSession.school_class_id == school_class_id, AttendanceSession.status == "open")
+    )
+    if class_open is not None and class_open.id != ignore_id:
+        raise AppError("This class already has an open attendance session", 409)
+
+
+def _require_visible(db: Session, user: User, row: AttendanceSession) -> None:
+    allowed = visible_class_ids(db, user)
+    if allowed is None:
+        return
+    if row.teacher_user_id == user.id or row.school_class_id in allowed:
+        return
+    raise AppError("Attendance session not found", 404)
+
+
+def _entry_covers(entry: TimetableEntry, day: date) -> bool:
+    if entry.valid_from and day < entry.valid_from:
+        return False
+    if entry.valid_until and day > entry.valid_until:
+        return False
+    return True
+
+
+def _local_clock(moment: datetime, zone: str) -> time:
+    from app.core.timeutil import to_zone
+
+    local = to_zone(moment, zone)
+    return time(local.hour, local.minute, local.second)
+
+
+def _add_minutes(clock: time, minutes: int) -> time:
+    base = datetime(2000, 1, 1, clock.hour, clock.minute, clock.second) + timedelta(minutes=minutes)
+    return time(base.hour, base.minute, base.second)

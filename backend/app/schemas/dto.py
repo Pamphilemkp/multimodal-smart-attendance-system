@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -346,12 +346,20 @@ class DeviceStatusOut(BaseModel):
 
 class VerificationOut(DeviceStatusOut):
     student_id: int | None = None
+    student_number: str | None = None
+    student_name: str | None = None
     device_id: str | None = None
     card_uid: str | None = None
     face_similarity: float | None = None
     result_message: str | None = None
     created_at: datetime | None = None
     completed_at: datetime | None = None
+    rfid_scanned_at: datetime | None = None
+    rfid_scanned_at_local: str | None = None
+    attendance_session_id: int | None = None
+    course_name: str | None = None
+    school_class_name: str | None = None
+    classroom_name: str | None = None
 
 
 class ManualAttendanceIn(BaseModel):
@@ -360,6 +368,7 @@ class ManualAttendanceIn(BaseModel):
     classroom_id: int
     reason: str = Field(min_length=8, max_length=500)
     attendance_date: date | None = None
+    attendance_session_id: int | None = None
 
     @field_validator("reason")
     @classmethod
@@ -386,10 +395,22 @@ class AttendanceOut(BaseModel):
     attendance_time_local: str
     timezone: str
     status: str
+    is_late: bool = False
     verification_method: str
     face_similarity: float | None
     manual_reason: str | None
     created_at: datetime
+    attendance_session_id: int | None = None
+    course_id: int | None = None
+    school_class_id: int | None = None
+    rfid_scanned_at: datetime | None = None
+    rfid_scanned_at_local: str | None = None
+    verified_at: datetime | None = None
+    verified_at_local: str | None = None
+    recorded_at: datetime | None = None
+    recorded_at_local: str | None = None
+    correction_reason: str | None = None
+    original_status: str | None = None
 
 
 class AttendancePage(PageMeta):
@@ -402,6 +423,7 @@ class TodaySummary(BaseModel):
     verified_count: int
     manual_count: int
     failed_attempts: int
+    late_count: int = 0
     by_classroom: list[dict]
 
 
@@ -446,6 +468,7 @@ class SettingsOut(BaseModel):
     max_image_bytes: int
     dev_rfid_simulation: bool
     environment: str
+    late_grace_minutes: int = 5
     recognition: dict
 
 
@@ -477,7 +500,238 @@ class DashboardOut(BaseModel):
     today_verified_attendance: int
     today_manual_attendance: int
     today_failed_attempts: int
+    today_late_count: int = 0
+    open_session_count: int = 0
     recent_activity: list[AuditOut]
     recent_failures: list[FailureOut]
     recognition_operational: bool
     recognition_message: str
+
+
+class SchoolClassIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=64)
+
+
+class SchoolClassUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, min_length=1, max_length=64)
+    is_active: bool | None = None
+
+
+class SchoolClassOut(ORMModel):
+    id: int
+    name: str
+    code: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CourseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class CourseUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = None
+
+
+class CourseOut(ORMModel):
+    id: int
+    code: str
+    name: str
+    description: str | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class AssignmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    student_id: int | None = None
+    user_id: int | None = None
+    course_id: int | None = None
+    school_class_id: int | None = None
+
+
+class StudentClassOut(ORMModel):
+    id: int
+    student_id: int
+    school_class_id: int
+    is_active: bool
+    assigned_at: datetime
+    ended_at: datetime | None
+
+
+class EnrollmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    student_id: int
+    school_class_id: int
+
+
+class EnrollmentOut(ORMModel):
+    id: int
+    student_id: int
+    course_id: int
+    school_class_id: int
+    is_active: bool
+    enrolled_at: datetime
+    ended_at: datetime | None
+
+
+class TeacherClassOut(ORMModel):
+    id: int
+    user_id: int
+    school_class_id: int
+    is_active: bool
+    assigned_at: datetime
+    ended_at: datetime | None
+
+
+class TeacherCourseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: int
+    course_id: int
+    school_class_id: int
+
+
+class TeacherCourseOut(ORMModel):
+    id: int
+    user_id: int
+    course_id: int
+    school_class_id: int
+    is_active: bool
+    assigned_at: datetime
+    ended_at: datetime | None
+
+
+class TimetableIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    course_id: int
+    school_class_id: int
+    teacher_user_id: int
+    classroom_id: int
+    day_of_week: int = Field(ge=0, le=6)
+    start_time: time
+    end_time: time
+    valid_from: date | None = None
+    valid_until: date | None = None
+
+
+class TimetableUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    course_id: int | None = None
+    school_class_id: int | None = None
+    teacher_user_id: int | None = None
+    classroom_id: int | None = None
+    day_of_week: int | None = Field(default=None, ge=0, le=6)
+    start_time: time | None = None
+    end_time: time | None = None
+    valid_from: date | None = None
+    valid_until: date | None = None
+    is_active: bool | None = None
+
+
+class TimetableOut(ORMModel):
+    id: int
+    course_id: int
+    school_class_id: int
+    teacher_user_id: int
+    classroom_id: int
+    day_of_week: int
+    start_time: time
+    end_time: time
+    valid_from: date | None
+    valid_until: date | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class OpenSessionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timetable_entry_id: int | None = None
+    course_id: int | None = None
+    school_class_id: int | None = None
+    classroom_id: int | None = None
+    teacher_user_id: int | None = None
+    session_date: date | None = None
+    start_time: time | None = None
+    end_time: time | None = None
+    manual_reason: str | None = Field(default=None, max_length=500)
+
+
+class CancelSessionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=8, max_length=500)
+
+
+class AttendanceSessionOut(BaseModel):
+    id: int
+    course_id: int
+    course_code: str
+    course_name: str
+    school_class_id: int
+    school_class_code: str
+    school_class_name: str
+    teacher_user_id: int | None
+    teacher_name: str | None
+    classroom_id: int
+    classroom_code: str
+    classroom_name: str
+    timetable_entry_id: int | None
+    session_date: date
+    starts_at: datetime
+    ends_at: datetime
+    starts_at_local: str
+    ends_at_local: str
+    timezone: str
+    status: str
+    opened_at: datetime | None
+    closed_at: datetime | None
+    activation_mode: str
+    manual_reason: str | None
+    present_count: int
+
+
+class AttendanceCorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    reason: str = Field(min_length=8, max_length=500)
+
+    @field_validator("status")
+    @classmethod
+    def status_ok(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"present", "late", "absent", "excused"}:
+            raise ValueError("Status must be present, late, absent, or excused")
+        return cleaned
+
+
+class RfidEventOut(ORMModel):
+    id: int
+    card_id: int | None
+    card_uid: str
+    student_id: int | None
+    action: str
+    note: str | None
+    actor_user_id: int | None
+    created_at: datetime
+
+
+class DeviceEventOut(ORMModel):
+    id: int
+    event_id: str
+    event_type: str
+    processing_status: str
+    result_code: str | None
+    created_at: datetime

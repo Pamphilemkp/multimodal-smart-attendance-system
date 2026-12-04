@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.timeutil import as_utc, local_date, utcnow
 from app.models import (
     AttendanceRecord,
+    AttendanceSession,
     AuditLog,
     BiometricConsent,
     Classroom,
@@ -75,6 +76,18 @@ def summary(db: Session) -> dict:
             or 0
         ),
         "today_failed_attempts": _failed_count(db, today, runtime.school_timezone),
+        "today_late_count": int(
+            db.scalar(
+                select(func.count()).select_from(AttendanceRecord).where(
+                    AttendanceRecord.attendance_date == today,
+                    AttendanceRecord.is_late.is_(True),
+                )
+            )
+            or 0
+        ),
+        "open_session_count": int(
+            db.scalar(select(func.count()).select_from(AttendanceSession).where(AttendanceSession.status == "open")) or 0
+        ),
         "recent_activity": [_audit(db, row) for row in recent_audit],
         "recent_failures": failures,
         "recognition_operational": recognition.operational,

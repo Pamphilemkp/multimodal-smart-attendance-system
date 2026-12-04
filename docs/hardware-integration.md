@@ -2,7 +2,7 @@
 
 The electronics team owns wiring, firmware, the LCD, LEDs, the buzzer, RFID scanning, and ESP32 communication. The software owns records, RFID lookup, face enrollment and verification, attendance, the database, the API, reports, and the dashboard.
 
-Physical integration is not complete. Nothing in this repository toggles a pin or claims that a board has been read end to end.
+Physical integration is not complete. Nothing in this repository toggles a pin or claims that a board has been read end to end. The scanner and the development simulator share the attendance service. The camera capture step stays separate from recognition. A future ESP32-CAM upload uses the same verification rules as the webcam. Do not assume the capture URL is `/capture` until that firmware is verified. New result codes for a missing session, a closed session, a student who is not enrolled, a classroom mismatch, and an ambiguous session are in the device protocol. Firmware should map those codes to the LCD, LEDs, and buzzer. They have not been tried on hardware.
 
 ## Parts
 

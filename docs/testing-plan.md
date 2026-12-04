@@ -32,6 +32,8 @@ The latest local run on this workspace is recorded in [implementation-report.md]
 | YuNet on a blank image when the ONNX files exist | `test_yunet_on_blank_image_when_models_exist` |
 | Production factory does not reference the test adapter | `test_factory_is_not_the_test_adapter` |
 | Alembic upgrade matches the model metadata | `test_alembic_upgrade_creates_schema` |
+| Nicosia timezone load, DST, and config validation | `test_time.py` |
+| Session resolution, enrollment, authorization, simulator, corrections | `test_academic.py` |
 | Serial line parser and reconnect | `test_parse_rfid_lines`, `test_serial_loop_reconnects_and_dispatches` |
 | HTTP camera rejects a non-image body | `test_http_camera_validates_bytes` |
 

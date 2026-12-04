@@ -12,36 +12,64 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError, ImageRejected
 from app.core.result_codes import (
     ALREADY_MARKED,
+    AMBIGUOUS_SESSION,
     CAMERA_ERROR,
+    CLASSROOM_MISMATCH,
     DEVICE_ERROR,
     FACE_MISMATCH,
     FACE_VERIFIED,
     MULTIPLE_FACES_DETECTED,
+    NO_ACTIVE_SESSION,
     NO_FACE_DETECTED,
+    SESSION_CLOSED,
     SESSION_EXPIRED,
+    STUDENT_NOT_ENROLLED,
     STUDENT_NOT_FOUND,
     VERIFICATION_PENDING,
     display_for,
 )
 from app.core.security import decrypt_embedding
-from app.core.timeutil import as_utc, local_date, period_key, utcnow
+from app.core.timeutil import as_utc, format_local, local_date, utcnow
 from app.core.uid import normalize_card_uid
 from app.devices.cameras import CameraError, capture_frame, decode_image
-from app.models import AttendanceRecord, DeviceEvent, DeviceNode, FaceTemplate, RFIDCard, Student, VerificationSession
+from app.models import (
+    AttendanceRecord,
+    AttendanceSession,
+    Classroom,
+    Course,
+    DeviceEvent,
+    DeviceNode,
+    FaceTemplate,
+    RFIDCard,
+    SchoolClass,
+    Student,
+    VerificationSession,
+)
 from app.recognition.base import TemplateView
 from app.recognition.factory import get_recognition_adapter
 from app.schemas.dto import DeviceStatusOut
+from app.services.academic import student_matches_session
 from app.services.audit import write_audit
 from app.services.runtime import get_runtime
 
 _CAMERA_MESSAGES = {"Camera not configured", "Camera error", "Image too large", "Invalid image"}
 
 
-def process_scan(db: Session, device_node_id: int, event_id: str, card_uid: str) -> DeviceStatusOut:
+def process_scan(
+    db: Session,
+    device_node_id: int,
+    event_id: str,
+    card_uid: str,
+    *,
+    source: str = "device",
+    actor_user_id: int | None = None,
+) -> DeviceStatusOut:
+    # Official attendance time is this server clock. Client or device clocks are not accepted.
+    scanned_at = utcnow()
     device = db.get(DeviceNode, device_node_id)
     if device is None or not device.is_active:
         raise AppError("Device authentication failed", 401)
-    device.last_seen_at = utcnow()
+    device.last_seen_at = scanned_at
     existing = db.scalar(
         select(DeviceEvent).where(DeviceEvent.device_node_id == device.id, DeviceEvent.event_id == event_id)
     )
@@ -60,9 +88,9 @@ def process_scan(db: Session, device_node_id: int, event_id: str, card_uid: str)
     event = DeviceEvent(
         device_node_id=device.id,
         event_id=event_id,
-        event_type="rfid_scan",
+        event_type="rfid_simulation" if source == "development_simulation" else "rfid_scan",
         processing_status="processing",
-        created_at=utcnow(),
+        created_at=scanned_at,
     )
     db.add(event)
     try:
@@ -79,20 +107,42 @@ def process_scan(db: Session, device_node_id: int, event_id: str, card_uid: str)
     card = db.scalar(select(RFIDCard).where(RFIDCard.card_uid == uid))
     student = db.get(Student, card.student_id) if card is not None else None
     if card is None or not card.is_active or student is None or not student.is_active:
-        return _store(db, event, _status(STUDENT_NOT_FOUND, "Unknown card"))
+        return _store(db, event, _status(STUDENT_NOT_FOUND, "Unknown card"), actor_user_id, source, uid, None, None)
 
     if device.classroom_id is None:
-        return _store(db, event, _status(DEVICE_ERROR, "No classroom"))
+        return _store(db, event, _status(DEVICE_ERROR, "No classroom"), actor_user_id, source, uid, student.id, None)
 
     runtime = get_runtime(db)
-    now = utcnow()
+    academic, problem, problem_message = _resolve_open_session(db, device, scanned_at, runtime.school_timezone)
+    if problem is not None:
+        return _store(db, event, _status(problem, problem_message), actor_user_id, source, uid, student.id, None)
+    assert academic is not None
+    if academic.classroom_id != device.classroom_id:
+        return _store(
+            db, event, _status(CLASSROOM_MISMATCH, "Wrong classroom"), actor_user_id, source, uid, student.id, academic.id
+        )
+    if not student_matches_session(db, student.id, academic.course_id, academic.school_class_id):
+        return _store(
+            db, event, _status(STUDENT_NOT_ENROLLED, "Not enrolled"), actor_user_id, source, uid, student.id, academic.id
+        )
+    already = db.scalar(
+        select(AttendanceRecord).where(
+            AttendanceRecord.student_id == student.id,
+            AttendanceRecord.attendance_session_id == academic.id,
+        )
+    )
+    if already is not None:
+        return _store(db, event, _status(ALREADY_MARKED, "Already marked"), actor_user_id, source, uid, student.id, academic.id)
+
     session = VerificationSession(
         student_id=student.id,
         device_node_id=device.id,
         card_uid=uid,
+        rfid_scanned_at=scanned_at,
+        attendance_session_id=academic.id,
         status="pending",
-        created_at=now,
-        expires_at=now + timedelta(seconds=runtime.verification_session_seconds),
+        created_at=scanned_at,
+        expires_at=scanned_at + timedelta(seconds=runtime.verification_session_seconds),
         result_code=VERIFICATION_PENDING,
         result_message="Look at camera",
         attendance_created=False,
@@ -110,6 +160,11 @@ def process_scan(db: Session, device_node_id: int, event_id: str, card_uid: str)
             expires_at=session.expires_at,
             attendance_created=False,
         ),
+        actor_user_id,
+        source,
+        uid,
+        student.id,
+        academic.id,
     )
 
 
@@ -128,16 +183,31 @@ def staff_status(db: Session, session_id: int) -> dict:
         _complete(db, session, SESSION_EXPIRED, "Session expired")
         session = _session(db, session_id)
     device = db.get(DeviceNode, session.device_node_id)
+    student = db.get(Student, session.student_id)
+    runtime = get_runtime(db)
+    academic = db.get(AttendanceSession, session.attendance_session_id) if session.attendance_session_id else None
+    course = db.get(Course, academic.course_id) if academic else None
+    school_class = db.get(SchoolClass, academic.school_class_id) if academic else None
+    room = db.get(Classroom, academic.classroom_id) if academic else None
+    scanned = session.rfid_scanned_at or session.created_at
     base = _from_session(session).model_dump()
     base.update(
         {
             "student_id": session.student_id,
+            "student_number": student.student_number if student else None,
+            "student_name": f"{student.first_name} {student.last_name}" if student else None,
             "device_id": device.device_id if device else None,
             "card_uid": session.card_uid,
             "face_similarity": session.face_similarity,
             "result_message": session.result_message,
             "created_at": session.created_at,
             "completed_at": session.completed_at,
+            "rfid_scanned_at": scanned,
+            "rfid_scanned_at_local": format_local(scanned, runtime.school_timezone),
+            "attendance_session_id": session.attendance_session_id,
+            "course_name": course.name if course else None,
+            "school_class_name": school_class.name if school_class else None,
+            "classroom_name": room.name if room else None,
         }
     )
     return base
@@ -248,34 +318,50 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
     device = db.get(DeviceNode, session.device_node_id)
     if device is None or device.classroom_id is None:
         return _complete(db, session, DEVICE_ERROR, "No classroom", score=score)
-    now = utcnow()
+    academic = db.get(AttendanceSession, session.attendance_session_id) if session.attendance_session_id else None
+    if academic is None or academic.status != "open":
+        return _complete(db, session, SESSION_CLOSED, "Session closed", score=score)
+    if academic.classroom_id != device.classroom_id:
+        return _complete(db, session, CLASSROOM_MISMATCH, "Wrong classroom", score=score)
+    if not student_matches_session(db, session.student_id, academic.course_id, academic.school_class_id):
+        return _complete(db, session, STUDENT_NOT_ENROLLED, "Not enrolled", score=score)
+    official = as_utc(session.rfid_scanned_at) or as_utc(session.created_at) or utcnow()
+    verified_at = utcnow()
     runtime = get_runtime(db)
-    key = period_key(now, runtime.school_timezone)
+    key = f"session:{academic.id}"
     existing = db.scalar(
         select(AttendanceRecord).where(
             AttendanceRecord.student_id == session.student_id,
-            AttendanceRecord.classroom_id == device.classroom_id,
-            AttendanceRecord.period_key == key,
+            AttendanceRecord.attendance_session_id == academic.id,
         )
     )
     if existing is not None:
         return _complete(db, session, ALREADY_MARKED, "Already marked", score=score)
+    late = official > as_utc(academic.starts_at) + timedelta(minutes=runtime.late_grace_minutes)
     record = AttendanceRecord(
         student_id=session.student_id,
-        classroom_id=device.classroom_id,
+        classroom_id=academic.classroom_id,
         device_node_id=device.id,
-        attendance_date=local_date(now, runtime.school_timezone),
-        attendance_time=now,
+        attendance_session_id=academic.id,
+        course_id=academic.course_id,
+        school_class_id=academic.school_class_id,
+        attendance_date=local_date(official, runtime.school_timezone),
+        attendance_time=official,
+        rfid_scanned_at=official,
+        verified_at=verified_at,
+        recorded_at=utcnow(),
         period_key=key,
-        status="present",
+        status="late" if late else "present",
+        is_late=late,
         verification_method="rfid_face",
         face_similarity=score,
-        created_at=now,
+        created_at=verified_at,
     )
     try:
         with db.begin_nested():
             db.add(record)
             db.flush()
+            record.recorded_at = utcnow()
     except IntegrityError:
         return _complete(db, session, ALREADY_MARKED, "Already marked", score=score)
     write_audit(
@@ -284,9 +370,40 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
         "attendance.verified",
         "attendance",
         record.id,
-        {"student_id": session.student_id, "classroom_id": device.classroom_id, "method": "rfid_face"},
+        {
+            "student_id": session.student_id,
+            "classroom_id": academic.classroom_id,
+            "attendance_session_id": academic.id,
+            "course_id": academic.course_id,
+            "method": "rfid_face",
+            "is_late": late,
+        },
     )
     return _complete(db, session, FACE_VERIFIED, "Attendance OK", score=score, attendance_created=True)
+
+
+def _resolve_open_session(db: Session, device: DeviceNode, scanned_at, zone_name: str):
+    opens = db.scalars(
+        select(AttendanceSession).where(
+            AttendanceSession.classroom_id == device.classroom_id,
+            AttendanceSession.status == "open",
+        )
+    ).all()
+    if len(opens) > 1:
+        return None, AMBIGUOUS_SESSION, "Ambiguous class"
+    if len(opens) == 1:
+        return opens[0], None, None
+    today = local_date(scanned_at, zone_name)
+    closed = db.scalar(
+        select(AttendanceSession.id).where(
+            AttendanceSession.classroom_id == device.classroom_id,
+            AttendanceSession.session_date == today,
+            AttendanceSession.status == "closed",
+        )
+    )
+    if closed is not None:
+        return None, SESSION_CLOSED, "Session closed"
+    return None, NO_ACTIVE_SESSION, "No open session"
 
 
 def _session(db: Session, session_id: int) -> VerificationSession:
@@ -335,9 +452,33 @@ def _status(code: str, message: str) -> DeviceStatusOut:
     )
 
 
-def _store(db: Session, event: DeviceEvent, result: DeviceStatusOut) -> DeviceStatusOut:
+def _store(
+    db: Session,
+    event: DeviceEvent,
+    result: DeviceStatusOut,
+    actor_user_id: int | None = None,
+    source: str = "device",
+    card_uid: str | None = None,
+    student_id: int | None = None,
+    attendance_session_id: int | None = None,
+) -> DeviceStatusOut:
     event.processing_status = "completed"
     event.result_code = result.result_code
     event.response_json = result.model_dump_json()
+    write_audit(
+        db,
+        actor_user_id,
+        "rfid.scan",
+        "device_event",
+        event.id,
+        {
+            "result_code": result.result_code,
+            "source": source,
+            "card_uid": card_uid,
+            "student_id": student_id,
+            "attendance_session_id": attendance_session_id,
+            "device_node_id": event.device_node_id,
+        },
+    )
     db.commit()
     return result

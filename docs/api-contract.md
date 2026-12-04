@@ -22,7 +22,7 @@ Device routes under `/api/v1/device` do not use the CSRF cookie. Every other mut
 | GET | `/auth/me` | Access cookie |
 | GET | `/auth/csrf` | Issues a CSRF cookie when the browser has none |
 
-Roles are `administrator` and `teacher`. Teachers can read catalog data, read reports, and record manual attendance. Administrators create and change students, cards, classrooms, devices, face enrollment, settings, and staff accounts. Deleting a student, classroom, device, or card deactivates it. Past attendance stays.
+Roles are `administrator` and `teacher`. Teachers can read catalog data, read reports, record manual attendance, and open or close a session only for a class and course they are assigned to. Administrators create and change students, cards, classrooms, devices, classes, courses, timetables, face enrollment, settings, and staff accounts, and they can open or close any session. Deleting a student, classroom, device, card, class, or course deactivates it. Past attendance stays.
 
 ## Health
 
@@ -53,6 +53,24 @@ All of these require a staff session. List endpoints accept `page`, `page_size`,
 | POST | `/devices/{device_pk}/rotate-key` | returns a new key once |
 | GET, POST | `/users` | administrators |
 | PATCH | `/users/{user_id}` | administrators |
+| GET, POST | `/school-classes` | POST is admin |
+| PATCH, DELETE | `/school-classes/{class_id}` | admin |
+| POST | `/school-classes/{class_id}/students` | admin. Body `{ student_id }` |
+| GET | `/student-class-assignments` | |
+| DELETE | `/student-class-assignments/{assignment_id}` | admin |
+| GET, POST | `/courses` | POST is admin |
+| PATCH, DELETE | `/courses/{course_id}` | admin |
+| GET | `/enrollments` | |
+| POST | `/courses/{course_id}/enrollments` | admin. Body `{ student_id, school_class_id }` |
+| DELETE | `/enrollments/{enrollment_id}` | admin |
+| GET, POST | `/teacher-class-assignments` | POST is admin |
+| DELETE | `/teacher-class-assignments/{assignment_id}` | admin |
+| GET, POST | `/teacher-course-assignments` | POST is admin. Body `{ user_id, course_id, school_class_id }` |
+| DELETE | `/teacher-course-assignments/{assignment_id}` | admin |
+| GET, POST | `/timetable` | POST is admin. Overlaps are HTTP 409 |
+| PATCH, DELETE | `/timetable/{entry_id}` | admin |
+| GET | `/devices/{device_pk}/events` | recent scans, no API key |
+| GET | `/rfid-cards/{card_id}/history` | assignment history, no secrets |
 
 Card UIDs are trimmed, separators are removed, and letters are uppercased. Length is not fixed. `a3:b2-914c` and `A3B2914C` are the same card. The UID is unique across active and inactive rows; assigning a UID that already exists updates that row instead of inserting a duplicate. `replace: true` deactivates the student's other active cards.
 
@@ -102,8 +120,9 @@ The staff payload adds `student_id`, `device_id`, `card_uid`, `face_similarity`,
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/attendance` | Filters `on_date`, `student_id`, `classroom_id`, `device_id`, `method` |
+| GET | `/attendance` | Filters `on_date`, `student_id`, `classroom_id`, `device_id`, `method`, `course_id`, `school_class_id`, `status`, `teacher_user_id`, `attendance_session_id` |
 | GET | `/attendance/{record_id}` | One record |
+| PATCH | `/attendance/{record_id}/correction` | Admin. `{ status, reason }`. Does not change `rfid_scanned_at` |
 | GET | `/attendance/summary/today` | Counts for the school-local date |
 | GET | `/attendance/reports/daily?on_date=` | Daily report |
 | GET | `/attendance/reports/classroom?classroom_id=&on_date=` | One classroom |
@@ -112,6 +131,22 @@ The staff payload adds `student_id`, `device_id`, `card_uid`, `face_similarity`,
 | POST | `/attendance/manual` | `{ student_id, classroom_id, reason, attendance_date? }` |
 
 `reason` must be at least 8 characters. `verification_method` is `rfid_face` or `manual_override`.
+
+Session routes:
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/attendance-sessions` | Staff. Teachers see assigned classes |
+| POST | `/attendance-sessions/open` | Authorized teacher or admin. Does not mark students present |
+| POST | `/attendance-sessions/{id}/close` | Same authorization |
+| POST | `/attendance-sessions/{id}/cancel` | Same authorization. Body `{ reason }` |
+| GET | `/attendance-sessions/{id}` | Staff who can see it |
+| GET | `/attendance-sessions/{id}/activity` | Scans and present rows |
+| GET | `/teaching/today` | Today's and this week's timetable for the signed-in user |
+
+Open from the timetable with `{ "timetable_entry_id" }`. The server copies course, class, teacher, classroom, and times from that entry. A manual open sends `course_id`, `school_class_id`, `classroom_id`, and `manual_reason` (at least 8 characters) and is audited. A second open session in the same classroom or class is HTTP 409.
+
+`rfid_scanned_at` is the server UTC time of the RFID request. `verified_at` is when the face check succeeded. `recorded_at` is when the row was saved. `attendance_time_local` and `rfid_scanned_at_local` are the official scan time in `SCHOOL_TIMEZONE` (default `Asia/Nicosia`). New session attendance is unique per student and session. Older rows stay unique per student, classroom, and school-local date.
 
 ## Dashboard, settings, development
 
@@ -123,6 +158,6 @@ The staff payload adds `student_id`, `device_id`, `card_uid`, `face_similarity`,
 | GET, PUT | `/settings` |
 | GET | `/settings/recognition` |
 | POST | `/settings/recognition/reload` |
-| POST | `/dev/rfid/simulate` | same body as a device scan. HTTP 404 when simulation is disabled |
+| POST | `/dev/rfid/simulate` | Administrator plus CSRF. Same body as a device scan. HTTP 404 when `DEV_RFID_SIMULATION` is false or `ENVIRONMENT` is production. Does not use a device API key |
 
 The summary counts active students, cards, face profiles, classrooms, active devices, devices seen inside the online window, today's verified attendance, today's manual attendance, and today's failed attempts. Recent activity comes from the audit log. Empty lists are empty. The dashboard does not invent numbers.

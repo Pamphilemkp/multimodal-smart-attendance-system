@@ -13,6 +13,7 @@ export default function RfidPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ student_id: "", card_uid: "", replace: false });
+  const [history, setHistory] = useState(null);
 
   async function load() {
     const [cards, people] = await Promise.all([
@@ -107,7 +108,8 @@ export default function RfidPage() {
                   <td className="px-3 py-2 font-mono">{card.card_uid}</td>
                   <td className="px-3 py-2">{card.student_number} · {card.student_name}</td>
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
-                  <td className="px-3 py-2 text-right">
+                  <td className="px-3 py-2 text-right space-x-3">
+                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>
                     {admin && card.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(card.id)}>Deactivate</button>}
                   </td>
                 </tr>
@@ -115,6 +117,20 @@ export default function RfidPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {history && (
+        <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Assignment history</h2>
+            <button type="button" className="text-slate-500" onClick={() => setHistory(null)}>Close</button>
+          </div>
+          {history.length === 0 && <p className="text-slate-500">No history rows for this card yet. New assignments are recorded from now on.</p>}
+          <ul className="space-y-1">
+            {history.map((item) => (
+              <li key={item.id}>{item.created_at?.replace("T", " ").slice(0, 19)} · {item.action} · UID {item.card_uid} · student {item.student_id ?? "—"}</li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );
