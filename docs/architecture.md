@@ -1,0 +1,72 @@
+# Architecture
+
+The system is one monorepo with two processes. The browser never stores a long-lived token in `localStorage`. The classroom node never sends a student id.
+
+```text
+Browser (Next.js, same origin)
+    |  HttpOnly cookies, CSRF header on mutations
+    v
+Next.js rewrite /api/*  -->  FastAPI /api/v1
+                                |  services
+                                v
+                         SQLite (or PostgreSQL later)
+                                ^
+Classroom node -----------------+
+    X-Device-Key
+    RFID scan, poll, image or capture
+```
+
+## Backend layers
+
+| Layer | Responsibility |
+| --- | --- |
+| `api/v1/routes` | HTTP, status codes, who is calling |
+| `schemas` | Validation. Device scan bodies reject extra fields, so a student id from hardware is a 422 |
+| `services` | RFID lookup, sessions, attendance transactions, audit |
+| `models` | SQLAlchemy tables. Queries are explicit; there is no hidden relationship graph |
+| `recognition` | YuNet detection and SFace cosine comparison |
+| `devices` | JPEG/PNG decode, ESP32-CAM HTTP fetch, optional USB camera, optional serial RFID |
+
+Staff routes require the access cookie. Mutations also require the double-submit CSRF cookie and `X-CSRF-Token`. Device routes use `X-Device-Key` and do not use the staff CSRF cookie. Device handlers compare the header with a SHA-256 hash and update `last_seen_at` only after that succeeds. A device row with no recent `last_seen_at` is not treated as online.
+
+## Attendance rule
+
+The card selects the student. The face check loads templates for that student and that model only. The comparison function never receives another student's embedding.
+
+A match and the attendance insert run in one transaction. The unique key is the student, the classroom, and the school-local date (`period_key`). A conflict rolls the insert back and returns `ALREADY_MARKED`. The verification session is still completed, so a retry of the same image does not create a second row.
+
+`device_events` is unique on `(device_node_id, event_id)`. A repeated event returns the stored response and does not open a second session.
+
+The session lifetime defaults to 30 seconds and is configurable from 5 to 300. Expiry is checked before recognition, so a frame that arrives late cannot become attendance.
+
+## Time
+
+The machine clock is UTC. Reports and the attendance date use the IANA zone in `SCHOOL_TIMEZONE`, default `Asia/Nicosia`. On 4 December 2026 that zone is EET (UTC+2). In summer the same zone is EEST (UTC+3). The code uses `zoneinfo` rather than a fixed offset.
+
+## Face data
+
+Enrollment stores an encrypted embedding, the model name, and the model version. The photo is decoded, measured, and discarded. Embeddings are Fernet-encrypted with `FACE_EMBEDDING_KEY`. Student and face-status responses do not include the embedding. Logs are not given passwords, API keys, images, or embeddings.
+
+Consent is a row with purpose `attendance_verification`. Deleting the enrollment deletes the template rows and revokes the consent.
+
+## Recognition adapter boundary
+
+`app.recognition.factory` constructs `OpenCvSFaceAdapter` only. Tests replace the process-wide adapter with `ScriptedRecognitionAdapter` from `tests/fakes.py`. Production code does not import that class. The scripted adapter matches a probe image only when the decrypted template bytes for the passed-in student equal the probe token. A test asserts that a second student's template id is never passed in.
+
+## Configuration and database portability
+
+`app.core.config.Settings` reads the environment. Secrets shorter than 16 characters, placeholder values, a Fernet key that does not parse, and a JWT secret equal to `SECRET_KEY` are rejected. `ENVIRONMENT=production` forces the development RFID simulation off.
+
+SQLite enables foreign keys and a busy timeout. Alembic renders batch migrations for SQLite. The same metadata is what a PostgreSQL URL would migrate.
+
+## What the firmware owns
+
+LCD, the red LED, the green LED, and the buzzer stay in firmware. Python returns `result_code` and a short `display_message`. Suggested lamp and beep mapping is in the protocol document. It is not implemented on a board here.
+
+## Offline nodes
+
+If the school network drops, the current service has nowhere to queue a scan. A future device-side queue would keep `event_id` stable and replay `POST /api/v1/device/rfid/scans` when the link returns. The server already treats a replay of the same `event_id` as idempotent. That queue is not built.
+
+## Frontend
+
+The dashboard is a client-rendered JavaScript app. `lib/api.js` sends cookies and the CSRF header. A 401 refreshes once through `/api/v1/auth/refresh` and then retries. Pages cover overview, students, RFID cards, classrooms, devices, attendance, reports, activity, settings, and a development-only RFID simulation. The simulation calls the same scan service. It is omitted from the navigation when the server says the feature is off, and the route returns 404 in production.
