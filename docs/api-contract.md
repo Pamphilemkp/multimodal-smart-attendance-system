@@ -100,14 +100,14 @@ The staff payload adds `student_id`, `device_id`, `card_uid`, `face_similarity`,
 
 ## Attendance and reports
 
-| Method | Path |
-| --- | --- |
-| GET | `/attendance` | filters `on_date`, `student_id`, `classroom_id`, `device_id`, `method` |
-| GET | `/attendance/{record_id}` |
-| GET | `/attendance/summary/today` |
-| GET | `/attendance/reports/daily?on_date=` |
-| GET | `/attendance/reports/classroom?classroom_id=&on_date=` |
-| GET | `/attendance/reports/students/{student_id}` |
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/attendance` | Filters `on_date`, `student_id`, `classroom_id`, `device_id`, `method` |
+| GET | `/attendance/{record_id}` | One record |
+| GET | `/attendance/summary/today` | Counts for the school-local date |
+| GET | `/attendance/reports/daily?on_date=` | Daily report |
+| GET | `/attendance/reports/classroom?classroom_id=&on_date=` | One classroom |
+| GET | `/attendance/reports/students/{student_id}` | Student history |
 | GET | `/attendance/export` | CSV |
 | POST | `/attendance/manual` | `{ student_id, classroom_id, reason, attendance_date? }` |
 
