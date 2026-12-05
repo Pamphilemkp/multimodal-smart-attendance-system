@@ -46,9 +46,12 @@ A known active card for an active student is accepted only when that device's cl
   "display_message": "Look at camera",
   "session_id": 15,
   "expires_at": "2026-12-04T09:40:30+00:00",
-  "attendance_created": false
+  "attendance_created": false,
+  "scanned_at": "2026-12-04T09:40:00+00:00"
 }
 ```
+
+`scanned_at` is an additive field. Older firmware can ignore it. It is the server UTC time of this RFID request. The device must not send a timestamp, and a device clock is not accepted. A replay of an event stored before this field existed may omit `scanned_at` or send `null`.
 
 An unknown card, an inactive card, or an inactive student:
 
@@ -59,13 +62,14 @@ An unknown card, an inactive card, or an inactive student:
   "display_message": "Unknown card",
   "session_id": null,
   "expires_at": null,
-  "attendance_created": false
+  "attendance_created": false,
+  "scanned_at": "2026-12-04T09:40:00+00:00"
 }
 ```
 
 A device that is not assigned to a classroom returns `DEVICE_ERROR` with `display_message` `No classroom`. If the classroom has no open session, the code is `NO_ACTIVE_SESSION`. If today's session in that room is already closed, the code is `SESSION_CLOSED`. If the student is not in that class and course, the code is `STUDENT_NOT_ENROLLED`. The server does not guess a course. No attendance row is created in any of these cases.
 
-The scan body has no timestamp. The server records `rfid_scanned_at` from its own UTC clock when the request is processed. That value is the official attendance time. A device clock is not accepted.
+The scan body has no timestamp. The server records `rfid_scanned_at` from its own UTC clock when the request is processed and returns that instant as `scanned_at`. That value is the official attendance time. A device clock is not accepted.
 
 The scan itself does not take a picture. Wait until you have shown `Look at camera`, then capture.
 
@@ -79,29 +83,37 @@ Polling after `expires_at` completes the session as `SESSION_EXPIRED` if it was 
 
 ## 3. Submit the face image
 
+The verified software path is an image upload. Do not assume an ESP32-CAM board serves `/capture` or any other path. Each device row has its own `camera_capture_url`. That URL is unconfirmed until the firmware is flashed and a JPEG has been fetched from the URL the board actually serves. Leave it empty until then.
+
 Choose one of the two options. Do not do both for the same attempt unless the first one failed before the session completed.
 
-### Option A — the node captured the JPEG
+### Option A — the node uploads a JPEG (verified software path)
 
 Wait at least the configured camera delay after showing `Look at camera`. The default delay is 800 ms. Do not capture in the same instant as the card read.
 
 `POST /api/v1/device/sessions/{session_id}/image`
 
-- Multipart field name: `image`
-- Content: a JPEG or PNG of the person at the node
-- Maximum size: 5 MB unless the school changed the setting
-- The server checks the type, decodes the bytes, and does not keep the file
-- A filename is not trusted
+Header: the same `X-Device-Key`.
 
-### Option B — the server fetches the camera
+- Multipart field name: `image`
+- Content: a JPEG (`image/jpeg`) or PNG (`image/png`) of the person at the node
+- Filename extension, when present, must be `.jpg`, `.jpeg`, or `.png`. The bytes must actually be JPEG or PNG. The filename is not trusted by itself
+- Maximum size: 5 MB (`MAX_IMAGE_BYTES`, default 5000000) unless the school changed the setting
+- The server checks the type, decodes the bytes, and does not keep the file
+- A corrupt file, an unsupported type, or an empty body completes the session as `CAMERA_ERROR` with `display_message` `Invalid image`. No attendance row is created
+- A body over the size limit is HTTP 413, or `CAMERA_ERROR` / `Image too large` when the decoder rejects it
+
+### Option B — the server fetches a configured camera URL (not verified on hardware)
 
 `POST /api/v1/device/sessions/{session_id}/capture`
 
-No body. The server waits the configured delay, then sends HTTP GET to this device's camera capture URL, with the configured timeout (default 8 seconds). The URL is set in the dashboard per device. If that URL is empty, the result is `CAMERA_ERROR` and `display_message` is `Camera not configured`.
+No body. The server waits the configured delay, then sends HTTP GET to this device's `camera_capture_url`, with the configured timeout (default 8 seconds, `CAMERA_TIMEOUT_SECONDS`). If that URL is empty, the result is `CAMERA_ERROR` and `display_message` is `Camera not configured`. This path has been exercised in software with a fake camera. It has not been run against an ESP32-CAM.
 
-Both options return the same status JSON as the scan.
+Both options return the same status JSON as the scan. `attendance_created` is true only for `FACE_VERIFIED`.
 
-Recommended client timeouts: 10 seconds for scan and poll, 15 seconds for capture, because the server may wait on the camera.
+Verification window: `expires_at` is absolute UTC. The default window is 30 seconds (`VERIFICATION_SESSION_SECONDS`, allowed range 5 to 300). An image that arrives after `expires_at` completes as `SESSION_EXPIRED`.
+
+Recommended client timeouts: 10 seconds for scan and poll, 15 seconds for image upload or capture, because the server may wait on the camera. The verification window and the HTTP timeout are different clocks.
 
 ## 4. Result codes
 
@@ -133,17 +145,37 @@ A completed session stays completed. Posting another image returns the stored re
 
 ## 5. LCD, LED, and buzzer
 
-The firmware performs this mapping. The server does not toggle pins.
+Python does not drive pins. The firmware maps `result_code` to the LCD, the green LED, the red LED, and the buzzer. Show `display_message` on the LCD. Branch the lamps and the buzzer on the code, not on the prose.
+
+Physical firmware must never decide that attendance succeeded on its own. Only `attendance_created: true` from the server means a row was stored. A local timeout, a green lamp, or a successful HTTP connection is not attendance.
+
+| Firmware state | When | Green LED | Red LED | Buzzer |
+| --- | --- | --- | --- | --- |
+| `PENDING` | `VERIFICATION_PENDING`. Face verification is still required | off | off | optional short prompt |
+| `SUCCESS` | `FACE_VERIFIED` only | on for a few seconds | off | success pattern |
+| `FAILURE` | `FACE_MISMATCH` and the other rejections listed below | off | on for a few seconds | failure pattern |
+| `NETWORK_ERROR` | The device cannot reach the server. This is a local firmware state. It is not a server `result_code` and it must not be sent back as one | off | blink | failure pattern |
+| `SESSION_CLOSED` | Server code `SESSION_CLOSED` | off | on for a few seconds | failure pattern |
+| `STUDENT_NOT_ENROLLED` | Server code `STUDENT_NOT_ENROLLED` | off | on for a few seconds | failure pattern |
+| `STUDENT_NOT_FOUND` | Server code `STUDENT_NOT_FOUND` | off | on for a few seconds | failure pattern |
+
+`FAILURE` covers `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `CAMERA_ERROR`, `SESSION_EXPIRED`, `DEVICE_ERROR`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, and any other completed code that is not `FACE_VERIFIED`. `ALREADY_MARKED` is not a new success and not a new attendance row: leave both LEDs off and use a short neutral beep. The named rows above are called out so the firmware can show a specific LCD string while still using the red lamp and the failure buzzer.
+
+`NETWORK_ERROR` happens when the socket fails, DNS fails, or the HTTP client times out before a response arrives. Retry the same `event_id`. Do not store a local "present" mark. Do not light the green LED.
+
+While a session is pending, leave both LEDs off so a late red or green lamp is not confused with the previous student.
 
 | Situation | LCD | Green LED | Red LED | Buzzer |
 | --- | --- | --- | --- | --- |
 | `VERIFICATION_PENDING` | `display_message` | off | off | optional short prompt |
 | `FACE_VERIFIED` | `display_message` | on for a few seconds | off | success beep |
 | `ALREADY_MARKED` | `display_message` | off | off | short neutral beep |
-| `STUDENT_NOT_FOUND`, `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `STUDENT_NOT_ENROLLED` | `display_message` | off | on for a few seconds | error beep |
-| `CAMERA_ERROR`, `SESSION_EXPIRED`, `SESSION_CLOSED`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, `DEVICE_ERROR` | `display_message` | off | on for a few seconds | error beep |
-
-While a session is pending, leave both LEDs off so a late red or green lamp is not confused with the previous student.
+| `STUDENT_NOT_FOUND` | `display_message` | off | on for a few seconds | failure beep |
+| `STUDENT_NOT_ENROLLED` | `display_message` | off | on for a few seconds | failure beep |
+| `SESSION_CLOSED` | `display_message` | off | on for a few seconds | failure beep |
+| `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED` | `display_message` | off | on for a few seconds | failure beep |
+| `CAMERA_ERROR`, `SESSION_EXPIRED`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, `DEVICE_ERROR` | `display_message` | off | on for a few seconds | failure beep |
+| `NETWORK_ERROR` (firmware only, no server code) | `Network error` | off | blink | failure beep |
 
 ## 6. Retries, expiry, and duplicates
 

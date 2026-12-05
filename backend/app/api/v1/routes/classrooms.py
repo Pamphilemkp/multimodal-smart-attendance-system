@@ -4,10 +4,20 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
-from app.schemas.dto import ClassroomIn, ClassroomOut, ClassroomPage, ClassroomUpdate
+from app.schemas.dto import BuildingIn, BuildingOut, ClassroomIn, ClassroomOut, ClassroomPage, ClassroomUpdate
 from app.services import catalog
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
+
+
+@router.get("/buildings", response_model=list[BuildingOut])
+def list_buildings(_: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return catalog.list_buildings(db)
+
+
+@router.post("/buildings", response_model=BuildingOut, status_code=201)
+def create_building(body: BuildingIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return catalog.create_building(db, body, user.id)
 
 
 @router.get("/classrooms", response_model=ClassroomPage)

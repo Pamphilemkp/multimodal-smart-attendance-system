@@ -2,7 +2,11 @@
 
 The electronics team owns wiring, firmware, the LCD, LEDs, the buzzer, RFID scanning, and ESP32 communication. The software owns records, RFID lookup, face enrollment and verification, attendance, the database, the API, reports, and the dashboard.
 
-Physical integration is not complete. Nothing in this repository toggles a pin or claims that a board has been read end to end. The scanner and the development simulator share the attendance service. The camera capture step stays separate from recognition. A future ESP32-CAM upload uses the same verification rules as the webcam. Do not assume the capture URL is `/capture` until that firmware is verified. New result codes for a missing session, a closed session, a student who is not enrolled, a classroom mismatch, and an ambiguous session are in the device protocol. Firmware should map those codes to the LCD, LEDs, and buzzer. They have not been tried on hardware.
+Physical integration is not complete. Nothing in this repository toggles a pin or claims that a board has been read end to end. The scanner and the development simulator share the attendance service. The camera capture step stays separate from recognition.
+
+Two camera paths exist in software. The verified path is an image upload: the node, or the development webcam, POSTs a JPEG or PNG to `/api/v1/device/sessions/{session_id}/image` or the staff equivalent. The other path is a per-device `camera_capture_url` that the server GETs. That URL is unconfirmed until the firmware is tested. Do not assume an ESP32-CAM exposes `/capture`.
+
+The server returns result codes. Firmware maps them to the LCD, LEDs, and buzzer, including a local `NETWORK_ERROR` state when the board cannot reach the server. That state is not a server code. The mapping is in [device-communication-protocol.md](device-communication-protocol.md). It has not been tried on hardware. Firmware must not mark attendance by itself.
 
 ## Parts
 

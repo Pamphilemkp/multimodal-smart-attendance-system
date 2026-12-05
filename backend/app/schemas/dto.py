@@ -151,11 +151,40 @@ class StudentPage(PageMeta):
     items: list[StudentOut]
 
 
+class BuildingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=64)
+
+    @field_validator("name", "code")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Value is required")
+        return cleaned
+
+    @field_validator("code")
+    @classmethod
+    def upper_code(cls, value: str) -> str:
+        return value.strip().upper()
+
+
+class BuildingOut(ORMModel):
+    id: int
+    name: str
+    code: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class ClassroomIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
     code: str = Field(min_length=1, max_length=64)
     location: str | None = Field(default=None, max_length=300)
+    building_id: int | None = None
 
     @field_validator("name", "code")
     @classmethod
@@ -176,6 +205,7 @@ class ClassroomUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     code: str | None = Field(default=None, min_length=1, max_length=64)
     location: str | None = Field(default=None, max_length=300)
+    building_id: int | None = None
     is_active: bool | None = None
 
     @field_validator("code")
@@ -191,6 +221,7 @@ class ClassroomUpdate(BaseModel):
 
 class ClassroomOut(ORMModel):
     id: int
+    building_id: int | None = None
     name: str
     code: str
     location: str | None
@@ -342,6 +373,7 @@ class DeviceStatusOut(BaseModel):
     session_id: int | None = None
     expires_at: datetime | None = None
     attendance_created: bool = False
+    scanned_at: datetime | None = None
 
 
 class VerificationOut(DeviceStatusOut):

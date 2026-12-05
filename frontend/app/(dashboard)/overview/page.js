@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import ActivityRow from "../../../components/ActivityRow";
 import { api } from "../../../lib/api";
 import { RESULT_HELP, badgeClass } from "../../../lib/results";
 import { Banner, Empty, Panel } from "../../../components/ui";
@@ -53,15 +54,9 @@ export default function OverviewPage() {
           {data.recent_activity.length === 0 ? (
             <Empty>No staff actions yet.</Empty>
           ) : (
-            <ul className="space-y-2 text-sm">
+            <ul className="divide-y divide-slate-100 text-sm">
               {data.recent_activity.map((item) => (
-                <li key={item.id} className="flex justify-between gap-3 border-b border-slate-100 pb-2">
-                  <span>
-                    <span className="font-medium">{item.action}</span>
-                    <span className="text-slate-500"> · {item.actor_name || "system"}</span>
-                  </span>
-                  <span className="text-slate-500">{item.created_at?.replace("T", " ").slice(0, 16)}</span>
-                </li>
+                <ActivityRow key={item.id} item={item} timeZone={data.timezone || "Asia/Nicosia"} />
               ))}
             </ul>
           )}

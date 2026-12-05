@@ -1,21 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { describeCameraError } from "../lib/clientErrors.mjs";
 import { Button } from "./ui";
-
-function cameraMessage(error) {
-  const name = error?.name || "";
-  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-    return "Camera permission was denied. Allow the camera for this site in the browser settings, then try again.";
-  }
-  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-    return "No camera was found on this computer.";
-  }
-  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") {
-    return "The camera is unavailable. It may be disconnected or in use by another application.";
-  }
-  return "The camera could not be opened. Use http://localhost or HTTPS. A plain http address other than localhost cannot open the camera.";
-}
 
 export default function WebcamCapture({ onCapture, onClose }) {
   const videoRef = useRef(null);
@@ -38,7 +25,7 @@ export default function WebcamCapture({ onCapture, onClose }) {
     let cancelled = false;
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError("This browser cannot open a camera. Use a current Chrome, Edge, or Firefox on localhost or HTTPS.");
+        setError(describeCameraError({ name: "Unavailable" }));
         return;
       }
       try {
@@ -57,7 +44,7 @@ export default function WebcamCapture({ onCapture, onClose }) {
         }
         setReady(true);
       } catch (err) {
-        if (!cancelled) setError(cameraMessage(err));
+        if (!cancelled) setError(describeCameraError(err));
       }
     }
     start();
@@ -95,8 +82,12 @@ export default function WebcamCapture({ onCapture, onClose }) {
         setError("The captured frame was not a valid image.");
         return;
       }
-      stop();
       await onCapture(blob);
+      stop();
+    } catch (err) {
+      if (err?.name !== "ApiError" && typeof err?.status !== "number") {
+        setError(describeCameraError(err));
+      }
     } finally {
       setBusy(false);
       setCountdown(null);

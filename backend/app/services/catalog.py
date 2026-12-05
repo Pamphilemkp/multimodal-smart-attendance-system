@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.core.security import generate_device_api_key, hash_device_key, hash_password
 from app.core.timeutil import as_utc, utcnow
 from app.core.uid import normalize_card_uid
-from app.models import Classroom, DeviceEvent, DeviceNode, RFIDCard, RfidCardEvent, Student, User
+from app.models import Building, Classroom, DeviceEvent, DeviceNode, RFIDCard, RfidCardEvent, Student, User
 from app.services.audit import write_audit
 from app.services.listing import contains, paginate, sort_column
 from app.services.runtime import get_runtime
@@ -129,11 +129,45 @@ def student_detail(db: Session, student: Student) -> dict:
     return payload
 
 
+def _require_building(db: Session, building_id: int | None) -> None:
+    if building_id is None:
+        return
+    building = db.get(Building, building_id)
+    if building is None or not building.is_active:
+        raise AppError("Building not found", 404)
+
+
+def create_building(db: Session, data, actor_id: int) -> Building:
+    row = Building(
+        name=data.name.strip(),
+        code=data.code.strip().upper(),
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(row)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Building code already exists", 409) from exc
+    write_audit(db, actor_id, "building.created", "building", row.id, {"code": row.code})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def list_buildings(db: Session) -> list[Building]:
+    return list(db.scalars(select(Building).order_by(Building.code)).all())
+
+
 def create_classroom(db: Session, data, actor_id: int) -> Classroom:
+    _require_building(db, data.building_id)
     room = Classroom(
         name=data.name.strip(),
         code=data.code.strip().upper(),
         location=(data.location or "").strip() or None,
+        building_id=data.building_id,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -159,6 +193,8 @@ def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Cla
         changes["code"] = changes["code"].strip().upper()
     if "location" in changes:
         changes["location"] = (changes["location"] or "").strip() or None
+    if "building_id" in changes:
+        _require_building(db, changes["building_id"])
     for key, value in changes.items():
         setattr(room, key, value.strip() if isinstance(value, str) else value)
     room.updated_at = utcnow()

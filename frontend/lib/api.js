@@ -1,6 +1,9 @@
+import { describeRequestError } from "./clientErrors.mjs";
+
 export class ApiError extends Error {
   constructor(status, detail, errors) {
     super(typeof detail === "string" ? detail : "Request failed");
+    this.name = "ApiError";
     this.status = status;
     this.errors = errors || [];
   }
@@ -16,10 +19,14 @@ export function readCookie(name) {
 async function csrfToken() {
   const existing = readCookie("csrf_token");
   if (existing) return existing;
-  const response = await fetch("/api/v1/auth/csrf", { credentials: "include" });
-  if (!response.ok) return "";
-  const payload = await response.json();
-  return payload.csrf_token || readCookie("csrf_token");
+  try {
+    const response = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+    if (!response.ok) return "";
+    const payload = await response.json();
+    return payload.csrf_token || readCookie("csrf_token");
+  } catch (error) {
+    throw new ApiError(0, describeRequestError(error));
+  }
 }
 
 export async function api(path, options = {}) {
@@ -34,12 +41,17 @@ export async function api(path, options = {}) {
     const token = await csrfToken();
     if (token) headers["X-CSRF-Token"] = token;
   }
-  const response = await fetch(path, {
-    method,
-    headers,
-    body,
-    credentials: "include",
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body,
+      credentials: "include",
+    });
+  } catch (error) {
+    throw new ApiError(0, describeRequestError(error));
+  }
   if (
     response.status === 401 &&
     options.retry !== false &&

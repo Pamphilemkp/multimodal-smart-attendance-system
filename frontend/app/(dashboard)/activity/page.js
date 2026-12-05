@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ActivityRow from "../../../components/ActivityRow";
 import { api } from "../../../lib/api";
+import { formatSchoolDateTime } from "../../../lib/activity.mjs";
 import { RESULT_HELP, badgeClass } from "../../../lib/results";
 import { Banner, Empty } from "../../../components/ui";
 
@@ -9,13 +11,19 @@ export default function ActivityPage() {
   const [tab, setTab] = useState("audit");
   const [audit, setAudit] = useState(null);
   const [failures, setFailures] = useState(null);
+  const [timeZone, setTimeZone] = useState("Asia/Nicosia");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([api("/api/v1/audit-logs?page_size=50"), api("/api/v1/activity/failures?page_size=50")])
-      .then(([logs, failed]) => {
+    Promise.all([
+      api("/api/v1/audit-logs?page_size=50"),
+      api("/api/v1/activity/failures?page_size=50"),
+      api("/api/v1/settings"),
+    ])
+      .then(([logs, failed, settings]) => {
         setAudit(logs);
         setFailures(failed);
+        if (settings?.school_timezone) setTimeZone(settings.school_timezone);
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -30,21 +38,11 @@ export default function ActivityPage() {
       </div>
       {tab === "audit" && audit && audit.items.length === 0 && <Empty>No audit events yet.</Empty>}
       {tab === "audit" && audit && audit.items.length > 0 && (
-        <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
-          <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-3 py-2">When</th><th className="px-3 py-2">Actor</th><th className="px-3 py-2">Action</th><th className="px-3 py-2">Target</th></tr></thead>
-            <tbody>
-              {audit.items.map((item) => (
-                <tr key={item.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{item.created_at?.replace("T", " ").slice(0, 19)}</td>
-                  <td className="px-3 py-2">{item.actor_name || "system"}</td>
-                  <td className="px-3 py-2">{item.action}</td>
-                  <td className="px-3 py-2">{item.entity_type} {item.entity_id}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-[#e6dfd2] bg-white px-4 text-sm">
+          {audit.items.map((item) => (
+            <ActivityRow key={item.id} item={item} timeZone={timeZone} />
+          ))}
+        </ul>
       )}
       {tab === "failures" && failures && failures.items.length === 0 && <Empty>No failed verification attempts.</Empty>}
       {tab === "failures" && failures && failures.items.length > 0 && (
@@ -53,11 +51,24 @@ export default function ActivityPage() {
             <li key={`${item.session_id || "event"}-${index}`} className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
               <span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(item.result_code)}`}>{item.result_code}</span>
               <p className="mt-2">{RESULT_HELP[item.result_code] || item.message}</p>
-              <p className="mt-1 text-slate-500">{item.device_id || "No device"} · {item.created_at?.replace("T", " ").slice(0, 19)}</p>
+              <p className="mt-1 text-slate-700">{item.device_id || "No device"}</p>
+              <FailureTime value={item.created_at} timeZone={timeZone} />
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+function FailureTime({ value, timeZone }) {
+  const when = formatSchoolDateTime(value, timeZone);
+  if (!when) return <p className="mt-1 text-slate-500">Time unavailable</p>;
+  return (
+    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-slate-500">
+      <time dateTime={String(value)}>{when.date}</time>
+      <span aria-hidden="true">·</span>
+      <time dateTime={String(value)}>{when.time}</time>
+    </p>
   );
 }

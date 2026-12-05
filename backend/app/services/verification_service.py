@@ -107,23 +107,37 @@ def process_scan(
     card = db.scalar(select(RFIDCard).where(RFIDCard.card_uid == uid))
     student = db.get(Student, card.student_id) if card is not None else None
     if card is None or not card.is_active or student is None or not student.is_active:
-        return _store(db, event, _status(STUDENT_NOT_FOUND, "Unknown card"), actor_user_id, source, uid, None, None)
+        return _store(db, event, _status(STUDENT_NOT_FOUND, "Unknown card", scanned_at), actor_user_id, source, uid, None, None)
 
     if device.classroom_id is None:
-        return _store(db, event, _status(DEVICE_ERROR, "No classroom"), actor_user_id, source, uid, student.id, None)
+        return _store(db, event, _status(DEVICE_ERROR, "No classroom", scanned_at), actor_user_id, source, uid, student.id, None)
 
     runtime = get_runtime(db)
     academic, problem, problem_message = _resolve_open_session(db, device, scanned_at, runtime.school_timezone)
     if problem is not None:
-        return _store(db, event, _status(problem, problem_message), actor_user_id, source, uid, student.id, None)
+        return _store(db, event, _status(problem, problem_message, scanned_at), actor_user_id, source, uid, student.id, None)
     assert academic is not None
     if academic.classroom_id != device.classroom_id:
         return _store(
-            db, event, _status(CLASSROOM_MISMATCH, "Wrong classroom"), actor_user_id, source, uid, student.id, academic.id
+            db,
+            event,
+            _status(CLASSROOM_MISMATCH, "Wrong classroom", scanned_at),
+            actor_user_id,
+            source,
+            uid,
+            student.id,
+            academic.id,
         )
     if not student_matches_session(db, student.id, academic.course_id, academic.school_class_id):
         return _store(
-            db, event, _status(STUDENT_NOT_ENROLLED, "Not enrolled"), actor_user_id, source, uid, student.id, academic.id
+            db,
+            event,
+            _status(STUDENT_NOT_ENROLLED, "Not enrolled", scanned_at),
+            actor_user_id,
+            source,
+            uid,
+            student.id,
+            academic.id,
         )
     already = db.scalar(
         select(AttendanceRecord).where(
@@ -132,7 +146,9 @@ def process_scan(
         )
     )
     if already is not None:
-        return _store(db, event, _status(ALREADY_MARKED, "Already marked"), actor_user_id, source, uid, student.id, academic.id)
+        return _store(
+            db, event, _status(ALREADY_MARKED, "Already marked", scanned_at), actor_user_id, source, uid, student.id, academic.id
+        )
 
     session = VerificationSession(
         student_id=student.id,
@@ -159,6 +175,7 @@ def process_scan(
             session_id=session.id,
             expires_at=session.expires_at,
             attendance_created=False,
+            scanned_at=scanned_at,
         ),
         actor_user_id,
         source,
@@ -438,10 +455,11 @@ def _from_session(session: VerificationSession) -> DeviceStatusOut:
         session_id=session.id,
         expires_at=session.expires_at,
         attendance_created=bool(session.attendance_created),
+        scanned_at=as_utc(session.rfid_scanned_at or session.created_at),
     )
 
 
-def _status(code: str, message: str) -> DeviceStatusOut:
+def _status(code: str, message: str, scanned_at=None) -> DeviceStatusOut:
     return DeviceStatusOut(
         status="completed",
         result_code=code,
@@ -449,6 +467,7 @@ def _status(code: str, message: str) -> DeviceStatusOut:
         session_id=None,
         expires_at=None,
         attendance_created=False,
+        scanned_at=as_utc(scanned_at) if scanned_at is not None else None,
     )
 
 

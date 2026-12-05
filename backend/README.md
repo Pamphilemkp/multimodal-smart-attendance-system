@@ -18,7 +18,17 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## Migrations
 
-Alembic scripts are in `app/db/migrations`. `0001_initial` creates the original tables. `0002_academic` adds classes, courses, timetables, attendance sessions, and the official RFID timestamp columns. Both are forward-only additions.
+Alembic scripts are in `app/db/migrations`. `0001_initial` creates the original tables. `0002_academic` adds classes, courses, timetables, attendance sessions, and the official RFID timestamp columns. `0003_structure` adds campus buildings, academic units, departments, programs, academic years, and semesters, and nullable links from rooms, courses, and classes. All three are forward-only additions. Existing rows stay.
+
+Optional local sample data, only when `ENVIRONMENT` is not `production`:
+
+```powershell
+$env:DEMO_ADMIN_PASSWORD = Read-Host "DEMO administrator password"
+$env:DEMO_LECTURER_PASSWORD = Read-Host "DEMO lecturer password"
+python -m app.scripts.seed_demo
+```
+
+Leave the variables unset to skip demo logins. The script does not print those passwords, does not reset an existing password, and does not replace `bootstrap_admin`.
 
 ```powershell
 python -m alembic upgrade head

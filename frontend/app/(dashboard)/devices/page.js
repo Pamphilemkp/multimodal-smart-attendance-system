@@ -89,7 +89,7 @@ export default function DevicesPage() {
             </select>
           </Field>
           <Field label="Camera capture URL">
-            <TextInput value={form.camera_capture_url} onChange={(event) => setForm({ ...form, camera_capture_url: event.target.value })} placeholder="http://camera.local/capture" />
+            <TextInput value={form.camera_capture_url} onChange={(event) => setForm({ ...form, camera_capture_url: event.target.value })} placeholder="Leave empty until the firmware URL is confirmed" />
           </Field>
           <div><Button type="submit">Create device</Button></div>
         </form>

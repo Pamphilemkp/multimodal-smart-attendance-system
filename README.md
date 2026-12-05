@@ -67,7 +67,7 @@ backend/app/
   services/          attendance, sessions, academic structure, catalog
   recognition/       OpenCV YuNet + SFace adapter
   devices/           HTTP/USB camera and optional serial RFID reader
-  scripts/           bootstrap admin, download models, calibration
+  scripts/           bootstrap admin, optional DEMO seed, download models, calibration
   tests/             pytest, temporary SQLite, injected recognition adapter
 backend/.env.example
 backend/data/        SQLite file (gitignored) and .gitkeep
@@ -247,18 +247,54 @@ GitHub Actions runs the backend tests on Python 3.14 and the frontend lint and b
 
 An optional serial reader can feed the same RFID service. Set `RFID_SERIAL_ENABLED=true`, `RFID_SERIAL_PORT` (for example `COM3`), baud `115200`, and `RFID_SERIAL_DEVICE_ID` to a device that already exists. Each line is `RFID:<uid>` terminated by a newline. That path is unit-tested with a fake port. It has not been run against the Arduino.
 
-## Development Simulation and the webcam
+## Development simulation setup
 
-The page is labelled **Development Simulation**. It is hidden until both of these are true:
+The page is **Development Simulation** at `/dev/simulate`. The navigation link appears only when the signed-in user is allowed to see it. The API is `POST /api/v1/dev/rfid/simulate`. It uses the signed-in administrator and the same scan service as `POST /api/v1/device/rfid/scans`. It does not take a device API key and it rejects a student id. Attendance is created only by the existing face check, `POST /api/v1/verification/{session_id}/image`.
 
-- `ENVIRONMENT` is not `production`
-- `DEV_RFID_SIMULATION=true` in `backend/.env`
+Do not overwrite `backend/.env`. If the flag is missing or false, the page says to add or change this line and restart:
 
-Leave the flag false until you choose to turn it on. Edit `backend/.env` yourself, save it, and restart Uvicorn. Do not enable it on a shared or production server. Production ignores the flag.
+```text
+DEV_RFID_SIMULATION=true
+```
 
-When it is on, an administrator picks a registered device (for the classroom) and a registered card, or types a UID. The request goes through the same scan service as hardware. If the result is `VERIFICATION_PENDING`, the page shows the student the server resolved and opens the webcam. Allow the camera prompt. The preview includes positioning text and a three-second countdown, then one JPEG is uploaded with the session id. The server returns the result code.
+Production ignores the flag and the route stays HTTP 404.
 
-The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Another `http` host will be blocked by the browser. Closing the panel or leaving the page stops the camera tracks.
+1. In `backend/.env`, set `DEV_RFID_SIMULATION=true` only on this machine. Leave `ENVIRONMENT=development`.
+2. Restart the API (`Ctrl+C`, then `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend` with the virtual environment active).
+3. Sign in at <http://127.0.0.1:3000/login>.
+4. Register a student on **Students** (`/students`): **Add student**, then **Save**.
+5. Open that student's page (`/students/{id}`). Under **Face enrollment**, choose a JPEG or PNG, confirm the consent checkbox, and press **Enroll**. Without a template the later face check cannot succeed.
+6. On **RFID cards** (`/rfid`), select that student, enter the card UID, and press the assign button.
+7. On **Academics** (`/academics`), **Add class**, **Add course**, assign the student with **Student class** → **Assign**, then **Course enrollment** → **Enroll**. The student must belong to the class before enrollment.
+8. On **Settings** (`/settings`), under **Staff account**, create a teacher (role Teacher). Back on **Academics**, use **Teacher assignment** → **Assign teacher** for that class and course.
+9. On **Classrooms** (`/classrooms`), **Add building** (a fictional name such as `DEMO North Hall`), then **Add room** and select that building.
+10. On **Devices** (`/devices`), **Create device**, choose that room, and leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key.
+11. On **Academics**, **Add timetable entry** for the course, class, teacher, and room. Then open **My classes** (`/teaching`) and press **Start attendance** on today's lesson, or **Open manual session** with a reason of at least 8 characters. Opening the session does not mark anyone present.
+12. Open **Development Simulation** (`/dev/simulate`). Select the device and the card, or type the UID. Press **Simulate RFID scan**. Read the server JSON. The student name is the one the server derived from the card.
+13. When the result is `VERIFICATION_PENDING`, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the session id. The result panel says whether attendance was saved. It is saved only when the code is `FACE_VERIFIED` and `attendance_created` is true.
+
+The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Another `http` host is blocked by the browser. Closing the panel or leaving the page stops the camera tracks. If the browser denies the camera, or no camera is present, the page says so. If the API is down, the page says: "The server could not be reached. Check that the API is running, then try again."
+
+## DEMO seed
+
+`python -m app.scripts.seed_demo` inserts fictional DEMO rows for local development. It is not run by the API, the tests, or startup. It refuses when `ENVIRONMENT=production`. It matches existing rows on student number, course code, device id, card UID, email, and the other DEMO codes. A second run does not insert duplicates and does not change an existing password.
+
+`python -m app.scripts.bootstrap_admin` is the real administrator path. The seed does not reset that password. A demo administrator (`demo.admin@demo.school.example`) is created only when that email is missing and `DEMO_ADMIN_PASSWORD` is set to at least 12 characters. DEMO lecturers are created only when `DEMO_LECTURER_PASSWORD` is set the same way. If those variables are unset, the script still inserts units, departments, programs, the academic year, the semester, courses, students, enrollments, the building `DEMO North Hall`, `DEMO Room A`, the device `DEMO-NODE-A`, and RFID cards. It skips logins and the timetable, and it does not invent a password. It never prints a password or a device API key.
+
+From `backend`, with the virtual environment active:
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+python -m alembic upgrade head
+$env:DEMO_ADMIN_PASSWORD = Read-Host "DEMO administrator password"
+$env:DEMO_LECTURER_PASSWORD = Read-Host "DEMO lecturer password"
+python -m app.scripts.seed_demo
+python -m app.scripts.seed_demo
+```
+
+The second command should report every DEMO row as unchanged. You can instead add `DEMO_ADMIN_PASSWORD=` and `DEMO_LECTURER_PASSWORD=` to `backend/.env` yourself. Do not commit that file, and do not copy `.env.example` over an existing `.env`.
+
+Sample cards are `DEAD100A01`, `DEAD200B02`, and `DEAD300C03` for students `DEMO-S100`, `DEMO-S200`, and `DEMO-S300`. UIDs are hexadecimal, which is what the RFID field accepts. Names such as `DEMO North Hall` and `DEMO Room A` are fictional. They are not CIU rooms. The seed does not open an attendance session and does not enroll a face. Enroll a face on the student page before expecting `FACE_VERIFIED`. Rotate the device key on **Devices** if firmware needs the secret; the seed does not print it.
 
 ## Troubleshooting
 

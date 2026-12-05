@@ -46,7 +46,8 @@ All of these require a staff session. List endpoints accept `page`, `page_size`,
 | DELETE | `/students/{student_id}/face` | deletes templates and revokes consent |
 | GET, POST | `/rfid-cards` | POST body `{ student_id, card_uid, replace }` |
 | PATCH, DELETE | `/rfid-cards/{card_id}` | |
-| GET, POST | `/classrooms` | POST |
+| GET, POST | `/buildings` | POST. `{ name, code }`. Codes are uppercased. Duplicate code is HTTP 409 |
+| GET, POST | `/classrooms` | POST. Optional `building_id` links the room to a campus building |
 | GET, PATCH, DELETE | `/classrooms/{classroom_id}` | |
 | GET, POST | `/devices` | POST returns `api_key` once |
 | GET, PATCH, DELETE | `/devices/{device_pk}` | GET does not return the key |
@@ -96,9 +97,12 @@ The response is always:
   "display_message": "Look at camera",
   "session_id": 15,
   "expires_at": "2026-12-04T09:40:30+00:00",
-  "attendance_created": false
+  "attendance_created": false,
+  "scanned_at": "2026-12-04T09:40:00+00:00"
 }
 ```
+
+`scanned_at` is additive. It is the server UTC time of the RFID request. The request body is unchanged and still rejects a client timestamp.
 
 `status` is `pending` or `completed`. Result codes and the firmware mapping are in [device-communication-protocol.md](device-communication-protocol.md).
 
