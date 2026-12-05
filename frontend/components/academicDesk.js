@@ -228,11 +228,6 @@ function classLabel(item) {
   return item.name ? codeNameLabel(item.code, item.name) : formatShortCode(item.code);
 }
 
-function roomLabel(item) {
-  if (!item) return "";
-  return item.name || "";
-}
-
 export function AcademicDesk() {
   const user = useSession();
   const admin = user.role === "administrator";
@@ -253,14 +248,14 @@ export function AcademicDesk() {
       api("/api/v1/courses?page_size=200"),
       api("/api/v1/students?page_size=200"),
       api("/api/v1/users?page_size=200"),
-      api("/api/v1/classrooms?page_size=200"),
+      api("/api/v1/devices?page_size=100"),
       api("/api/v1/timetable?active_only=false"),
       api("/api/v1/student-class-assignments?active_only=false"),
       api("/api/v1/enrollments?active_only=false"),
       api("/api/v1/teacher-class-assignments"),
       api("/api/v1/teacher-course-assignments"),
     ]).then(([
-      units, departments, programs, years, semesters, classPage, coursePage, studentPage, userPage, roomPage,
+      units, departments, programs, years, semesters, classPage, coursePage, studentPage, userPage, devicePage,
       slots, members, enrolled, teacherClasses, teacherCourses,
     ]) => ({
       units,
@@ -272,7 +267,7 @@ export function AcademicDesk() {
       courses: coursePage.items,
       students: studentPage.items,
       teachers: userPage.items.filter((item) => item.is_active),
-      rooms: roomPage.items,
+      devices: devicePage.items,
       timetable: slots,
       memberships: members,
       enrollments: enrolled,
@@ -327,8 +322,9 @@ export function AcademicDesk() {
       <div>
         <h1 className="text-2xl font-semibold">Academics</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-500">
-          Faculty or school, then department, program, course, and class. A class is a teaching group such as cu111 or st202.
-          Rooms entered here are examples. This desk is not an official Cyprus International University system.
+          Faculty or school, then department, program, course, and class. A class is the teaching group, such as cu111 or st202.
+          Type the room name on the class. The room is only the place where that class meets.
+          This desk is not an official Cyprus International University system.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -490,13 +486,14 @@ export function AcademicDesk() {
           title="Class"
           noun="Class"
           path="/api/v1/school-classes"
-          hint="Class means the teaching group. The class code, such as cu111 or st202, is required. Spaces are removed and the typed case is kept, so st 101 is stored as st101."
+          hint="Class means the teaching group. The class code, such as cu111 or st202, is required. Spaces are removed and the typed case is kept, so st 101 is stored as st101. Room is the place name, such as Lab 2. It is stored with this class. You can also choose a device that should sit in that room."
           empty="No classes yet."
           rows={data.classes}
-          blank={{ name: "", code: "", program_id: "", is_active: "true" }}
+          blank={{ name: "", code: "", program_id: "", room_name: "", device_id: "", is_active: "true" }}
           fields={[
             { key: "code", label: "Class code", required: true },
             { key: "name", label: "Name", required: true },
+            { key: "room_name", label: "Room", optional: true },
             {
               key: "program_id",
               label: "Program",
@@ -505,11 +502,20 @@ export function AcademicDesk() {
               optional: true,
               options: optionRows(data.programs, (item) => subjectLabel(item)),
             },
+            {
+              key: "device_id",
+              label: "Device in this room",
+              type: "select",
+              numeric: true,
+              optional: true,
+              options: (data.devices || []).map((item) => [String(item.id), `${item.name} (${item.device_id})`]),
+            },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
             { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
+            { header: "Room", render: (row) => row.room_name || "—" },
             { header: "Program", render: (row) => data.programs.find((item) => item.id === row.program_id)?.name || "—" },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
           ]}
@@ -904,7 +910,6 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
     course_id: "",
     school_class_id: "",
     teacher_user_id: "",
-    classroom_id: "",
     day_of_week: "0",
     start_time: "08:00",
     end_time: "08:45",
@@ -912,7 +917,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
   const [form, setForm] = useState(blank);
   const activeClasses = data.classes.filter((item) => item.is_active);
   const activeCourses = data.courses.filter((item) => item.is_active);
-  const rooms = data.rooms.filter((item) => item.is_active);
+  const chosenClass = activeClasses.find((item) => String(item.id) === String(form.school_class_id)) || null;
 
   function clock(value) {
     return value.length === 5 ? `${value}:00` : value;
@@ -925,11 +930,15 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         onSubmit={async (event) => {
           event.preventDefault();
           setError("");
+          const chosen = activeClasses.find((item) => String(item.id) === String(form.school_class_id));
+          if (!chosen?.room_name) {
+            setError("Add a room name on this class before scheduling it.");
+            return;
+          }
           const body = {
             course_id: Number(form.course_id),
             school_class_id: Number(form.school_class_id),
             teacher_user_id: Number(form.teacher_user_id),
-            classroom_id: Number(form.classroom_id),
             day_of_week: Number(form.day_of_week),
             start_time: clock(form.start_time),
             end_time: clock(form.end_time),
@@ -949,7 +958,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
       >
         <div className="md:col-span-3">
           <h2 className="font-semibold">{form.id ? "Edit timetable entry" : "Weekly timetable"}</h2>
-          <p className="mt-1 text-xs text-slate-500">A room, class, or lecturer cannot be booked twice at the same time. The room is where the class meets. It is not the class code.</p>
+          <p className="mt-1 text-xs text-slate-500">A class or lecturer cannot be booked twice at the same time. The room is the place name already stored on the class.</p>
         </div>
         <Field label="Course">
           <SelectInput value={form.course_id} onChange={(event) => setForm({ ...form, course_id: event.target.value })} required>
@@ -969,12 +978,11 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
             {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
           </SelectInput>
         </Field>
-        <Field label="Room">
-          <SelectInput value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })} required>
-            <option value="">Select</option>
-            {rooms.map((item) => <option key={item.id} value={item.id}>{roomLabel(item)}</option>)}
-          </SelectInput>
-        </Field>
+        <p className="md:col-span-3 text-sm text-slate-600">
+          {chosenClass
+            ? (chosenClass.room_name ? `Room ${chosenClass.room_name}` : "This class has no room yet. Type a room name on the class.")
+            : "Choose a class. The room follows from that class."}
+        </p>
         <Field label="Day">
           <SelectInput value={form.day_of_week} onChange={(event) => setForm({ ...form, day_of_week: event.target.value })}>
             {DAYS.map((name, index) => <option key={name} value={index}>{name}</option>)}
@@ -1009,7 +1017,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
                   <td className="px-3 py-2">{DAYS[item.day_of_week]} {String(item.start_time).slice(0, 5)}–{String(item.end_time).slice(0, 5)}</td>
                   <td className="px-3 py-2">{subjectLabel(data.courses.find((row) => row.id === item.course_id))}</td>
                   <td className="px-3 py-2">{classLabel(data.classes.find((row) => row.id === item.school_class_id))}</td>
-                  <td className="px-3 py-2">{roomLabel(data.rooms.find((row) => row.id === item.classroom_id))}</td>
+                  <td className="px-3 py-2">{data.classes.find((row) => row.id === item.school_class_id)?.room_name || "—"}</td>
                   <td className="px-3 py-2">{teacherLabel(data.teachers, item.teacher_user_id)}</td>
                   <td className="px-3 py-2">{item.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -1021,7 +1029,6 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
                         course_id: String(item.course_id),
                         school_class_id: String(item.school_class_id),
                         teacher_user_id: String(item.teacher_user_id),
-                        classroom_id: String(item.classroom_id),
                         day_of_week: String(item.day_of_week),
                         start_time: String(item.start_time).slice(0, 5),
                         end_time: String(item.end_time).slice(0, 5),

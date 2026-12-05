@@ -1,6 +1,6 @@
 # Multimodal Smart Attendance System
 
-A university attendance desk where an RFID card identifies one student and a camera checks that student's own enrolled face template. Attendance is stored only when both checks succeed, and only for the course session that is open in that classroom. A failed check does not create a row. Opening a session does not mark the class present.
+A university attendance desk where an RFID card identifies one student and a camera checks that student's own enrolled face template. Attendance is stored only when both checks succeed, and only for the course session that is open for that class. A failed check does not create a row. Opening a session does not mark the class present.
 
 The academic records follow the public shape of Cyprus International University. This software is not an official CIU product. A faculty or school is known by its name, such as Faculty of Engineering or School of Applied Sciences, and may have an optional short code that this app does not treat as an official CIU code. A department is also known by its name, such as Computer Engineering, with an optional short code. A program has a name and a level (associate, undergraduate, master's, doctoral, or certificate) and no separate code. A course is a subject in a semester: the name is required, and a course code is optional. CIU's Computer Engineering course list uses codes such as CMPE111 with a title. A class in this product is the teaching group, and its code, such as `cu111` or `st202`, is required. An academic year is a label such as `2026-2027`. A semester is Fall, Spring, or Summer. A building or room is a name, plus a location for a room. Demo rooms are examples, not real CIU rooms. Sources: [Faculties and Schools](https://ciu.edu.tr/en/about-us/faculties-and-schools), the [Computer Engineering department](https://eng.ciu.edu.tr/department/computer-engineering/), its [course list](https://bologna.ciu.edu.tr/en/programs/computer-engineering-undergraduate-17wetu0/courses), and the [academic calendar](https://ciu.edu.tr/en/study/academic-calendar).
 
@@ -16,7 +16,7 @@ The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, a
 
 ## Test with your computer camera
 
-The connected path is **Local testing** (`/dev/simulate`). It opens a manual attendance session, accepts an RFID card, and uses the laptop camera on that same page. How to sign in, create the records, run a test, and what happens later with the Arduino and ESP32 boards is in [docs/testing-hub.md](docs/testing-hub.md).
+The connected path is **Local testing** (`/dev/simulate`). Open a session for a **class** and a **course**. The **room** is the place name on the class, and the device follows that class. The page then accepts an RFID card and uses the laptop camera. How to sign in, create the records, run a test, and what happens later with the Arduino and ESP32 boards is in [docs/testing-hub.md](docs/testing-hub.md).
 
 Add `DEV_RFID_SIMULATION=true` to `backend/.env` yourself, then restart the API. Do not copy `.env.example` over an existing `.env`. If the flag is off, the page says to set it and restart. Production keeps the simulator at HTTP 404.
 
@@ -34,7 +34,7 @@ Staff can record manual attendance with a written reason. An administrator can c
 
 ## Current status
 
-Implemented and covered by automated tests: staff login, students with a department and optional program, faculties and schools, departments, programs, classes, courses, enrollments, lecturer assignments, timetables with overlap checks, classrooms, devices, RFID assignment history, attendance sessions, verification, image checks, session-scoped duplicate prevention, device-event idempotency, manual override and correction with an audit log, reports, CSV export, the dashboard, and a development RFID plus webcam page. Administrators can create, read, update, and delete those records. Delete removes the row when nothing else uses it. If a student, attendance, a verification session, or another kept record still uses it, delete returns HTTP 409 and the row stays; deactivate is a separate action. Lecturers cannot make these changes.
+Implemented and covered by automated tests: staff login, students with a department and optional program, faculties and schools, departments, programs, classes, courses, enrollments, lecturer assignments, timetables with overlap checks, a room name on each class, devices, RFID assignment history, attendance sessions, verification, image checks, session-scoped duplicate prevention, device-event idempotency, manual override and correction with an audit log, reports, CSV export, the dashboard, and a development RFID plus webcam page. Administrators can create, read, update, and delete those records. Delete removes the row when nothing else uses it. If a student, attendance, a verification session, or another kept record still uses it, delete returns HTTP 409 and the row stays; deactivate is a separate action. Lecturers cannot make these changes.
 
 Waiting on hardware, and not claimed as done:
 
@@ -222,7 +222,7 @@ Stop it with Ctrl+C.
 
 1. Open the repository in Cursor.
 2. Start the backend in one terminal and the frontend in another, using the commands above. Do not copy `.env` over a file that already exists.
-3. Sign in as an administrator. Create a class, a course, a classroom, a device, a student, a card, and a timetable entry. Assign the student and the teacher. Open the lesson from **My classes**, then scan.
+3. Sign in as an administrator. Create a class with a room name, a course, a device for that class, a student, and a card. Assign the student and the teacher. Open the lesson from **My classes**, then scan.
 4. Run tests before handing work on: `python -m pytest` in `backend`, and `npm run lint` plus `npm run build` in `frontend`.
 5. Schema changes go through a new Alembic revision. `python -m alembic upgrade head` applies forward revisions. Do not delete `backend/data/attendance.db` to "fix" a migration.
 6. Keep local commits on a branch. Check `git status` before switching branches so uncommitted work is not overwritten.
@@ -245,11 +245,11 @@ Pytest uses a temporary SQLite file and a scripted face adapter. It does not rea
 
 GitHub Actions runs the backend tests on Python 3.14 and the frontend lint and build on Node 22. See [docs/testing-plan.md](docs/testing-plan.md).
 
-## Add a classroom node
+## Add a device
 
 1. Sign in as an administrator.
-2. Create a classroom, a class, a course, and a timetable entry.
-3. Create a device, assign the classroom, and set the camera capture URL the firmware actually serves.
+2. Create a class with a room name, a course, and, if you want a weekly lesson, a timetable entry. The room is the place name on the class.
+3. Create a device, choose that class, and set the camera capture URL the firmware actually serves.
 4. Copy the API key when it is shown. It is stored only as a hash and is not shown again.
 5. Program the node to follow [docs/device-communication-protocol.md](docs/device-communication-protocol.md).
 
@@ -273,13 +273,12 @@ Production ignores the flag and the route stays HTTP 404.
 4. Register a student on **Students** (`/students`): **Add student**, choose a **Department** and, if you have one, a **Program**, then **Save**. The form does not ask for a class. Class codes such as `cu111` are assigned later.
 5. Open that student's page (`/students/{id}`). Under **Department and program**, an administrator can change the record. Under **Face enrollment**, choose a JPEG or PNG, confirm the consent checkbox, and press **Enroll**. Without a template the later face check cannot succeed.
 6. On **RFID cards** (`/rfid`), select that student, enter the card UID, and press the assign button. **Edit** can move the card to another student or mark it inactive.
-7. On **Academics** (`/academics`), add a faculty or school by name, a department by name, a program with its level, a **Class** (code such as `st202` or `cu111`, plus a name), and a course by name. Codes on the faculty, department, and course are optional. Under **Assignments**, add the student to the class, then enroll them in the course. The student must belong to the class before enrollment. Each list can edit or delete a row. If delete is refused, the message says to deactivate instead.
+7. On **Academics** (`/academics`), add a faculty or school by name, a department by name, a program with its level, a **Class** (code such as `st202` or `cu111`, a name, and a room such as `Lab 2`), and a course by name. Codes on the faculty, department, and course are optional. The room is a place name on the class. Under **Assignments**, add the student to the class, then enroll them in the course. The student must belong to the class before enrollment. Each list can edit or delete a row. If delete is refused, the message says to deactivate instead.
 8. On **Settings** (`/settings`), under **Staff account**, create a lecturer. Back on **Academics**, use **Assign lecturer** for that class and course. A lecturer cannot delete a department or any other faculty record.
-9. On **Classrooms** (`/classrooms`), **Add building** (a fictional name such as `DEMO North Hall`), then **Add room** and select that building.
-10. On **Devices** (`/devices`), **Create device**, choose that room, and leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key.
-11. On **Academics**, **Add timetable entry** for the course, class, lecturer, and room when you want a weekly lesson. A manual test does not require that row.
-12. Open **Local testing** (`/dev/simulate`). Choose the class code, course, room, and date, write a reason, and press **Open manual session**. The page shows the open session, the class code, the course, the room, and the device assigned to that room. Opening the session does not mark anyone present. **My classes** (`/teaching`) can open the same kind of session; **Continue this session on Local testing** returns to the scan.
-13. On that page, select the device in the room and the card, or type the UID. Press **Simulate RFID scan**. The student name is the one the server derived from the card. When the result is waiting for a picture, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the verification session id. Attendance is saved only when the result says it matches and `attendance_created` is true. A mismatch says it does not match and saves nothing.
+9. On **Devices** (`/devices`), **Create device** and choose that class. Leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key. You can also choose the device on the class form in Academics.
+10. On **Academics**, **Add timetable entry** for the course, class, and lecturer when you want a weekly lesson. The room follows the class. A manual test does not require that row.
+11. Open **Local testing** (`/dev/simulate`). Choose the class and the course, and the date, write a reason, and press **Open manual session**. The page shows the open session, the class code, the course, the room, and the device in that room. Opening the session does not mark anyone present. **My classes** (`/teaching`) can open the same kind of session; **Continue this session on Local testing** returns to the scan.
+12. On that page, select the device in the room and the card, or type the UID. Press **Simulate RFID scan**. The student name is the one the server derived from the card. When the result is waiting for a picture, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the verification session id. Attendance is saved only when the result says it matches and `attendance_created` is true. A mismatch says it does not match and saves nothing.
 
 The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Another `http` host is blocked by the browser. Closing the panel or leaving the page stops the camera tracks. If the browser denies the camera, or no camera is present, the page says so. If the API is down, the page says: "The server could not be reached. Check that the API is running, then try again."
 

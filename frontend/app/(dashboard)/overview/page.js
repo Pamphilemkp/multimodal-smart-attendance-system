@@ -24,7 +24,6 @@ export default function OverviewPage() {
     ["Active students", data.active_student_count],
     ["RFID cards", data.rfid_card_count],
     ["Face profiles", data.face_profile_count],
-    ["Rooms", data.active_classroom_count],
     ["Active devices", data.active_device_count],
     ["Seen recently", data.devices_seen_recently],
     ["Verified today", data.today_verified_attendance],

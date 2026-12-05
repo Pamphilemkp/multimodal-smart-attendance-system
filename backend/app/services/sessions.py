@@ -85,19 +85,22 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
         )
         return row, True
 
-    if data.course_id is None or data.school_class_id is None or data.classroom_id is None:
-        raise AppError("Manual activation requires a course, class, and room", 422)
+    if data.course_id is None or data.school_class_id is None:
+        raise AppError("Manual activation requires a course and a class", 422)
     reason = (data.manual_reason or "").strip()
     if len(reason) < 8:
         raise AppError("Manual activation requires a reason of at least 8 characters", 422)
     require_session_manager(db, actor, data.course_id, data.school_class_id)
     course = db.get(Course, data.course_id)
     school_class = db.get(SchoolClass, data.school_class_id)
-    room = db.get(Classroom, data.classroom_id)
     if course is None or not course.is_active:
         raise AppError("Course not found", 404)
     if school_class is None or not school_class.is_active:
         raise AppError("Class not found", 404)
+    room_id = data.classroom_id if data.classroom_id is not None else school_class.classroom_id
+    if room_id is None:
+        raise AppError("Add a room name on this class before opening a session", 422)
+    room = db.get(Classroom, room_id)
     if room is None or not room.is_active:
         raise AppError("Room not found", 404)
     session_day = data.session_date or today

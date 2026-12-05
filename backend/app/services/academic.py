@@ -15,6 +15,7 @@ from app.models import (
     Classroom,
     Course,
     Department,
+    DeviceNode,
     Enrollment,
     Program,
     SchoolClass,
@@ -35,13 +36,80 @@ def _code(value: str) -> str:
     return require_short_code(value)
 
 
-def create_school_class(db: Session, name: str, code: str, actor_id: int, program_id: int | None = None) -> SchoolClass:
+def ensure_room(db: Session, name: str) -> Classroom:
+    """Reuse a place row with this name, or create one. The user never sees it as its own record."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise AppError("Add a room name on this class", 422)
+    existing = db.scalar(select(Classroom).where(Classroom.name == cleaned).order_by(Classroom.id))
+    if existing is not None:
+        if not existing.is_active:
+            existing.is_active = True
+            existing.updated_at = utcnow()
+        return existing
+    room = Classroom(
+        name=cleaned,
+        code=None,
+        location=None,
+        building_id=None,
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(room)
+    db.flush()
+    return room
+
+
+def _set_class_room(db: Session, row: SchoolClass, room_name: str | None) -> None:
+    previous = row.classroom_id
+    if room_name is None or not str(room_name).strip():
+        row.classroom_id = None
+        return
+    room = ensure_room(db, room_name)
+    row.classroom_id = room.id
+    if previous is None or previous == room.id or row.id is None:
+        return
+    still_used = db.scalar(
+        select(SchoolClass.id).where(
+            SchoolClass.classroom_id == previous,
+            SchoolClass.id != row.id,
+        )
+    )
+    if still_used is not None:
+        return
+    for device in db.scalars(select(DeviceNode).where(DeviceNode.classroom_id == previous)).all():
+        device.classroom_id = room.id
+        device.updated_at = utcnow()
+
+
+def _assign_device_to_class(db: Session, row: SchoolClass, device_pk: int) -> None:
+    if row.classroom_id is None:
+        raise AppError("Add a room name on this class before assigning a device.", 422)
+    device = db.get(DeviceNode, device_pk)
+    if device is None:
+        raise AppError("Device not found", 404)
+    device.classroom_id = row.classroom_id
+    device.updated_at = utcnow()
+
+
+def create_school_class(
+    db: Session,
+    name: str,
+    code: str,
+    actor_id: int,
+    program_id: int | None = None,
+    room_name: str | None = None,
+    device_id: int | None = None,
+) -> SchoolClass:
     if program_id is not None:
         require_active(db, Program, program_id, "Program")
+    room = ensure_room(db, room_name) if room_name else None
     row = SchoolClass(
         name=name.strip(),
         code=_code(code),
         program_id=program_id,
+        classroom_id=room.id if room is not None else None,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -52,7 +120,16 @@ def create_school_class(db: Session, name: str, code: str, actor_id: int, progra
     except IntegrityError as exc:
         db.rollback()
         raise AppError("Class code already exists", 409) from exc
-    write_audit(db, actor_id, "school_class.created", "school_class", row.id, {"code": row.code})
+    if device_id is not None:
+        _assign_device_to_class(db, row, device_id)
+    write_audit(
+        db,
+        actor_id,
+        "school_class.created",
+        "school_class",
+        row.id,
+        {"code": row.code, "room_name": room.name if room is not None else None},
+    )
     db.commit()
     db.refresh(row)
     return row
@@ -62,6 +139,10 @@ def update_school_class(db: Session, class_id: int, changes: dict, actor_id: int
     row = db.get(SchoolClass, class_id)
     if row is None:
         raise AppError("Class not found", 404)
+    supplied_room = "room_name" in changes
+    room_name = changes.pop("room_name", None)
+    supplied_device = "device_id" in changes
+    device_id = changes.pop("device_id", None)
     if "code" in changes:
         if not changes["code"]:
             raise AppError("Class code is required", 422)
@@ -72,13 +153,20 @@ def update_school_class(db: Session, class_id: int, changes: dict, actor_id: int
         require_active(db, Program, changes["program_id"], "Program")
     for key, value in changes.items():
         setattr(row, key, value)
+    if supplied_room:
+        _set_class_room(db, row, room_name)
+    if supplied_device and device_id is not None:
+        _assign_device_to_class(db, row, device_id)
     row.updated_at = utcnow()
     try:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
         raise AppError("Class code already exists", 409) from exc
-    write_audit(db, actor_id, "school_class.updated", "school_class", row.id, {"fields": ",".join(sorted(changes))})
+    details = {"fields": ",".join(sorted(changes))}
+    if supplied_room:
+        details["room_name"] = room_name
+    write_audit(db, actor_id, "school_class.updated", "school_class", row.id, details)
     db.commit()
     db.refresh(row)
     return row
@@ -618,13 +706,25 @@ def student_matches_session(db: Session, student_id: int, course_id: int, school
     return enrollment is not None
 
 
+def room_id_for_class(db: Session, school_class_id: int, classroom_id: int | None) -> int:
+    if classroom_id is not None:
+        return classroom_id
+    school_class = db.get(SchoolClass, school_class_id)
+    if school_class is None or not school_class.is_active:
+        raise AppError("Class not found", 404)
+    if school_class.classroom_id is None:
+        raise AppError("Add a room name on this class before scheduling it", 422)
+    return school_class.classroom_id
+
+
 def create_timetable(db: Session, data, actor_id: int) -> TimetableEntry:
-    _validate_slot(db, data.course_id, data.school_class_id, data.teacher_user_id, data.classroom_id, data.day_of_week, data.start_time, data.end_time, data.valid_from, data.valid_until, None)
+    room_id = room_id_for_class(db, data.school_class_id, data.classroom_id)
+    _validate_slot(db, data.course_id, data.school_class_id, data.teacher_user_id, room_id, data.day_of_week, data.start_time, data.end_time, data.valid_from, data.valid_until, None)
     row = TimetableEntry(
         course_id=data.course_id,
         school_class_id=data.school_class_id,
         teacher_user_id=data.teacher_user_id,
-        classroom_id=data.classroom_id,
+        classroom_id=room_id,
         day_of_week=data.day_of_week,
         start_time=data.start_time,
         end_time=data.end_time,
@@ -662,6 +762,12 @@ def update_timetable(db: Session, entry_id: int, changes: dict, actor_id: int) -
     course_id = changes.get("course_id", row.course_id)
     school_class_id = changes.get("school_class_id", row.school_class_id)
     teacher_user_id = changes.get("teacher_user_id", row.teacher_user_id)
+    if "classroom_id" not in changes or changes.get("classroom_id") is None:
+        school_class = db.get(SchoolClass, school_class_id)
+        if school_class is not None and school_class.classroom_id is not None:
+            changes["classroom_id"] = school_class.classroom_id
+        else:
+            changes.pop("classroom_id", None)
     classroom_id = changes.get("classroom_id", row.classroom_id)
     day_of_week = changes.get("day_of_week", row.day_of_week)
     start_time = changes.get("start_time", row.start_time)

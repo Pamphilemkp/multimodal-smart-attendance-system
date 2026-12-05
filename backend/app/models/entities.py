@@ -20,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.timeutil import utcnow
 from app.db.base import Base
@@ -313,17 +313,24 @@ class Semester(Base):
 
 
 class SchoolClass(Base):
-    """Scheduled teaching group, such as cu111 or st202. Not a department and not a room."""
+    """Teaching group, such as cu111 or st202. The room is the place where it meets."""
 
     __tablename__ = "school_classes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int | None] = mapped_column(ForeignKey("programs.id", ondelete="SET NULL"), nullable=True, index=True)
+    classroom_id: Mapped[int | None] = mapped_column(ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    room: Mapped[Classroom | None] = relationship(Classroom, foreign_keys=[classroom_id])
+
+    @property
+    def room_name(self) -> str | None:
+        linked = self.room
+        return linked.name if linked is not None else None
 
 
 class Course(Base):

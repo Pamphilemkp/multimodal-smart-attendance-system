@@ -278,6 +278,8 @@ def apply(db: Session) -> SeedReport:
             updated_at=now,
         ),
     )
+    if school_class.classroom_id != room.id:
+        school_class.classroom_id = room.id
     _keep(
         db,
         report,

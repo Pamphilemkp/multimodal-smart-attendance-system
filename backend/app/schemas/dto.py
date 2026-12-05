@@ -750,16 +750,30 @@ class SemesterOut(ORMModel):
     updated_at: datetime
 
 
+def _clean_room_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
 class SchoolClassIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
     code: str = Field(min_length=1, max_length=64)
     program_id: int | None = None
+    room_name: str | None = Field(default=None, max_length=200)
+    device_id: int | None = None
 
     @field_validator("code")
     @classmethod
     def compact_code(cls, value: str) -> str:
         return _compact_code(value)
+
+    @field_validator("room_name")
+    @classmethod
+    def clean_room_name(cls, value: str | None) -> str | None:
+        return _clean_room_name(value)
 
 
 class SchoolClassUpdate(BaseModel):
@@ -768,6 +782,8 @@ class SchoolClassUpdate(BaseModel):
     code: str | None = Field(default=None, min_length=1, max_length=64)
     program_id: int | None = None
     is_active: bool | None = None
+    room_name: str | None = Field(default=None, max_length=200)
+    device_id: int | None = None
 
     @field_validator("code")
     @classmethod
@@ -776,10 +792,17 @@ class SchoolClassUpdate(BaseModel):
             return None
         return _compact_code(value)
 
+    @field_validator("room_name")
+    @classmethod
+    def clean_room_name(cls, value: str | None) -> str | None:
+        return _clean_room_name(value)
+
 
 class SchoolClassOut(ORMModel):
     id: int
     program_id: int | None = None
+    classroom_id: int | None = None
+    room_name: str | None = None
     name: str
     code: str
     is_active: bool
@@ -943,7 +966,7 @@ class TimetableIn(BaseModel):
     course_id: int
     school_class_id: int
     teacher_user_id: int
-    classroom_id: int
+    classroom_id: int | None = None
     day_of_week: int = Field(ge=0, le=6)
     start_time: time
     end_time: time

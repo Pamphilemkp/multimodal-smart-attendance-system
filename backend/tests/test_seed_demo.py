@@ -93,6 +93,7 @@ def test_seed_without_passwords_is_idempotent(client, monkeypatch):
     assert course.department_id is not None
     assert course.semester_id is not None
     assert school_class.program_id == program.id
+    assert school_class.classroom_id == room.id
     assert unit.code == "DEMO-UNIT"
     device = _one(DeviceNode, device_id="DEMO-NODE-A")
     assert device.classroom_id == room.id

@@ -5,13 +5,18 @@ import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
 import { Banner, Button, Empty, Field, LtrText, Modal, TextInput } from "../../../components/ui";
 
-const EMPTY = { device_id: "", name: "", classroom_id: "", device_type: "esp32_node", camera_capture_url: "" };
+const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", camera_capture_url: "" };
+
+function classOptionLabel(item) {
+  const place = item.room_name ? item.room_name : "no room yet";
+  return `${item.code} · ${item.name} · ${place}`;
+}
 
 export default function DevicesPage() {
   const user = useSession();
   const admin = user.role === "administrator";
   const [rows, setRows] = useState(null);
-  const [rooms, setRooms] = useState([]);
+  const [classes, setClasses] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(EMPTY);
@@ -19,23 +24,45 @@ export default function DevicesPage() {
   const [events, setEvents] = useState(null);
   const [editing, setEditing] = useState(null);
 
+  function classForId(classId) {
+    return classes.find((item) => String(item.id) === String(classId)) || null;
+  }
+
+  function roomIdForClass(classId) {
+    const item = classForId(classId);
+    if (!classId) return null;
+    if (!item?.classroom_id) return undefined;
+    return item.classroom_id;
+  }
+
+  function classIdForDevice(device) {
+    const match = classes.find((item) => item.classroom_id && item.classroom_id === device.classroom_id);
+    return match ? String(match.id) : "";
+  }
+
+  function placeLabel(device) {
+    const match = classes.find((item) => item.classroom_id && item.classroom_id === device.classroom_id);
+    if (match) return `${match.code} · ${match.room_name || "room"}`;
+    return device.classroom_name || "—";
+  }
+
   async function load() {
-    const [devices, classrooms] = await Promise.all([
+    const [devices, classPage] = await Promise.all([
       api("/api/v1/devices?page_size=100"),
-      api("/api/v1/classrooms?page_size=100&is_active=true"),
+      api("/api/v1/school-classes?page_size=200&is_active=true"),
     ]);
     setRows(devices);
-    setRooms(classrooms.items);
+    setClasses(classPage.items);
   }
 
   useEffect(() => {
     Promise.all([
       api("/api/v1/devices?page_size=100"),
-      api("/api/v1/classrooms?page_size=100&is_active=true"),
+      api("/api/v1/school-classes?page_size=200&is_active=true"),
     ])
-      .then(([devices, classrooms]) => {
+      .then(([devices, classPage]) => {
         setRows(devices);
-        setRooms(classrooms.items);
+        setClasses(classPage.items);
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -43,12 +70,19 @@ export default function DevicesPage() {
   async function create(event) {
     event.preventDefault();
     setError("");
+    const roomId = roomIdForClass(form.school_class_id);
+    if (roomId === undefined) {
+      setError("Add a room name on this class before assigning a device.");
+      return;
+    }
     try {
       const created = await api("/api/v1/devices", {
         method: "POST",
         body: {
-          ...form,
-          classroom_id: form.classroom_id ? Number(form.classroom_id) : null,
+          device_id: form.device_id,
+          name: form.name,
+          device_type: form.device_type,
+          classroom_id: roomId,
           camera_capture_url: form.camera_capture_url || null,
         },
       });
@@ -87,7 +121,7 @@ export default function DevicesPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Devices</h1>
-        <p className="text-sm text-slate-500">Online means a recent authenticated call. An active database row by itself is not online.</p>
+        <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class. If that class has no room yet, type the room name on the class in Academics. Online means a recent authenticated call.</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
@@ -95,10 +129,10 @@ export default function DevicesPage() {
         <form onSubmit={create} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2">
           <Field label="Device id"><TextInput dir="ltr" value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required /></Field>
           <Field label="Name"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
-          <Field label="Room">
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })}>
+          <Field label="Class">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
+              {classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{classOptionLabel(item)}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">
@@ -112,19 +146,19 @@ export default function DevicesPage() {
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Room</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Link</th><th /></tr>
+              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Link</th><th /></tr>
             </thead>
             <tbody>
               {rows.items.map((device) => (
                 <tr key={device.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">{device.name}<div className="text-xs text-slate-500"><LtrText>{device.device_id}</LtrText></div></td>
-                  <td className="px-3 py-2">{device.classroom_name || "—"}</td>
+                  <td className="px-3 py-2" dir="ltr">{placeLabel(device)}</td>
                   <td className="max-w-xs truncate px-3 py-2">{device.camera_capture_url || "Not set"}</td>
                   <td className="px-3 py-2">{device.last_seen_at ? device.last_seen_at.replace("T", " ").slice(0, 19) : "Never"}</td>
                   <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
-                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, classroom_id: device.classroom_id ? String(device.classroom_id) : "", camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, school_class_id: classIdForDevice(device), camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
                     {admin && device.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(device.id)}>Deactivate</button>}
                     {admin && <button type="button" className="text-rose-700" onClick={() => remove(device)}>Delete</button>}
                   </td>
@@ -154,13 +188,18 @@ export default function DevicesPage() {
           onSubmit={async (event) => {
             event.preventDefault();
             setError("");
+            const roomId = roomIdForClass(editing.school_class_id);
+            if (roomId === undefined) {
+              setError("Add a room name on this class before assigning a device.");
+              return;
+            }
             try {
               await api(`/api/v1/devices/${editing.id}`, {
                 method: "PATCH",
                 body: {
                   name: editing.name,
-                  classroom_id: editing.classroom_id ? Number(editing.classroom_id) : null,
-                  clear_classroom: !editing.classroom_id,
+                  classroom_id: roomId,
+                  clear_classroom: roomId == null,
                   camera_capture_url: editing.camera_capture_url || null,
                   is_active: editing.is_active,
                 },
@@ -175,10 +214,10 @@ export default function DevicesPage() {
         >
           <h2 className="md:col-span-2 font-semibold">Edit device</h2>
           <Field label="Name"><TextInput value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></Field>
-          <Field label="Room">
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.classroom_id} onChange={(event) => setEditing({ ...editing, classroom_id: event.target.value })}>
+          <Field label="Class">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.school_class_id} onChange={(event) => setEditing({ ...editing, school_class_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+              {classes.map((item) => <option key={item.id} value={item.id}>{classOptionLabel(item)}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">

@@ -61,7 +61,15 @@ def list_classes(
 
 @router.post("/school-classes", response_model=SchoolClassOut, status_code=201)
 def create_class(body: SchoolClassIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.create_school_class(db, body.name, body.code, user.id, body.program_id)
+    return academic.create_school_class(
+        db,
+        body.name,
+        body.code,
+        user.id,
+        body.program_id,
+        body.room_name,
+        body.device_id,
+    )
 
 
 @router.patch("/school-classes/{class_id}", response_model=SchoolClassOut)

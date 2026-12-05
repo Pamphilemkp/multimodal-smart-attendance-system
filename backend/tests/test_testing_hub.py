@@ -199,3 +199,107 @@ def test_manual_session_scan_and_camera_are_one_path(client, admin):
         assert hidden.status_code == 404
     finally:
         settings.environment = "test"
+
+
+def test_class_room_opens_a_session_without_a_separate_classroom_step(client, admin):
+    """The class stores the room. Opening a session does not ask for another place record."""
+    created = post(
+        client,
+        "/api/v1/school-classes",
+        json={"name": "Networks", "code": "cu 111", "room_name": "North lab"},
+    )
+    assert created.status_code == 201, created.text
+    group = created.json()
+    assert group["code"] == "cu111"
+    assert group["room_name"] == "North lab"
+    assert group["classroom_id"]
+
+    device = post(
+        client,
+        "/api/v1/devices",
+        json={"device_id": "lab-reader", "name": "Lab reader", "device_type": "esp32_node"},
+    )
+    assert device.status_code == 201, device.text
+    assigned = patch(
+        client,
+        f"/api/v1/school-classes/{group['id']}",
+        json={"device_id": device.json()["id"]},
+    )
+    assert assigned.status_code == 200, assigned.text
+    placed = client.get(f"/api/v1/devices/{device.json()['id']}")
+    assert placed.status_code == 200, placed.text
+    assert placed.json()["classroom_id"] == group["classroom_id"]
+    assert placed.json()["classroom_name"] == "North lab"
+
+    moved = patch(client, f"/api/v1/school-classes/{group['id']}", json={"room_name": "South lab"})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["room_name"] == "South lab"
+    followed = client.get(f"/api/v1/devices/{device.json()['id']}")
+    assert followed.json()["classroom_id"] == moved.json()["classroom_id"]
+    assert followed.json()["classroom_name"] == "South lab"
+
+    reused = post(
+        client,
+        "/api/v1/school-classes",
+        json={"name": "Studio", "code": "st202", "room_name": "South lab"},
+    )
+    assert reused.status_code == 201, reused.text
+    assert reused.json()["classroom_id"] == moved.json()["classroom_id"]
+    assert reused.json()["room_name"] == "South lab"
+
+    course = post(client, "/api/v1/courses", json={"name": "Computer Networks"})
+    assert course.status_code == 201, course.text
+    bare = post(client, "/api/v1/school-classes", json={"name": "Empty place", "code": "st 101"})
+    assert bare.status_code == 201, bare.text
+    assert bare.json()["code"] == "st101"
+    assert bare.json()["room_name"] is None
+    missing_room = post(
+        client,
+        "/api/v1/attendance-sessions/open",
+        json={
+            "course_id": course.json()["id"],
+            "school_class_id": bare.json()["id"],
+            "manual_reason": "No room on this class yet",
+        },
+    )
+    assert missing_room.status_code == 422, missing_room.text
+    assert "room name" in missing_room.json()["detail"].lower()
+
+    student = _student(client, "S401", "Ada", "Lovelace")
+    assert _card(client, student["id"], "DDDD4444").status_code == 201
+    assert post(client, f"/api/v1/school-classes/{group['id']}/students", json={"student_id": student["id"]}).status_code == 201
+    assert post(
+        client,
+        f"/api/v1/courses/{course.json()['id']}/enrollments",
+        json={"student_id": student["id"], "school_class_id": group["id"]},
+    ).status_code == 201
+    assert _enroll(client, student["id"], "embed:AAA").status_code == 201
+
+    opened = post(
+        client,
+        "/api/v1/attendance-sessions/open",
+        json={
+            "course_id": course.json()["id"],
+            "school_class_id": group["id"],
+            "manual_reason": "Camera test for this class",
+        },
+    )
+    assert opened.status_code == 200, opened.text
+    session = opened.json()
+    assert session["school_class_code"] == "cu111"
+    assert session["classroom_name"] == "South lab"
+    assert session["present_count"] == 0
+    assert any(item["device_id"] == "lab-reader" for item in session["room_devices"])
+    assert attendance_count() == 0
+
+    pending = _simulate(client, "DDDD4444", "class-room-scan", device_id="lab-reader")
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["result_code"] == "VERIFICATION_PENDING"
+    assert pending.json()["attendance_created"] is False
+    assert attendance_count() == 0
+
+    mismatch = _staff_image(client, pending.json()["session_id"], "probe:ZZZ")
+    assert mismatch.status_code == 200, mismatch.text
+    assert mismatch.json()["result_code"] == "FACE_MISMATCH"
+    assert mismatch.json()["attendance_created"] is False
+    assert attendance_count() == 0

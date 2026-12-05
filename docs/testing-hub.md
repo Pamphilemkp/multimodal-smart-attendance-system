@@ -4,28 +4,27 @@ This page is for trying attendance before the electronics are finished. You use 
 
 A card identifies the student. The laptop camera checks that student's enrolled face. Attendance is saved only when both succeed. Opening a session does not mark the class present.
 
-The same room is used everywhere: the timetable on **Academics**, the manual session, the device, and the scan. A room is a place, such as a lab. A class code, such as `cu111` or `st202`, is the teaching group. They are not the same thing.
+A **course** is the subject. A **class** is the teaching group, with a code such as `cu111` or `st202`. That is what you open a session for. A **room** is only the place name stored on the class, such as a lab. It is not a second record you create before you can take attendance. The device follows that class.
 
 ## 1. How to use the hub
 
 Sign in as an administrator. A lecturer who is assigned to the class can open the session from **My classes** or from this page, but only an administrator can run the simulated card scan.
 
-Create these records if they are not there yet. Names are enough for a faculty, a department, a program, a course, and a room. A class still needs a code.
+Create these records if they are not there yet. Names are enough for a faculty, a department, a program, and a course. A class still needs a code. The room is a place name on that class.
 
-1. **Academics**. Add a faculty or school, a department, and, if you want one, a program. Add a **Class** with a code such as `cu111` and a name. Add a **Course** by name. A course code is optional.
+1. **Academics**. Add a faculty or school, a department, and, if you want one, a program. Add a **Class** with a code such as `cu111`, a name, and a **Room** such as `Lab 2`. Add a **Course** by name. A course code is optional. On the class you can also choose the device that sits in that room, after the device exists.
 2. **Students**. Add a student and choose that department. Open the student's page. Under **Face enrollment**, choose a JPEG or PNG of that person, tick the consent box, and press **Enroll**. The photo is not kept. The page says **No enrolled face** until this is done. A later check cannot match without it.
 3. **RFID cards**. Assign a card UID to that student. You will present this card. You do not pick the student as the person being marked.
 4. **Academics**, **Assignments**. Add the student to the class, then enroll the student in the course for that class. If a lecturer will open the session, assign that lecturer to the class and the course under **Assignments**.
-5. **Rooms**. Add a building if you want one, then add a room.
-6. **Devices**. Create a device and choose that same room. Leave the camera URL empty. The simulator does not use the API key. Copy the key only if a real board will need it later. It is shown once.
-7. **Academics**, **Timetable**, if you want a weekly lesson. Choose the course, the class, the lecturer, and the same room. You can edit that row later. A manual test does not need a timetable row.
-8. **Local testing**.
-   - Under **Open a manual session**, choose the class code, the course, the room, and the date. Leave the date empty to use today in the school timezone. Write a reason of at least 8 characters. An administrator can also choose the lecturer. Press **Open manual session**.
+5. **Devices**. Create a device and choose that class. Leave the camera URL empty. The simulator does not use the API key. Copy the key only if a real board will need it later. It is shown once. If the class has no room yet, the page tells you to type the room name on the class.
+6. **Academics**, **Timetable**, if you want a weekly lesson. Choose the course, the class, and the lecturer. The room is the one on the class. You can edit that row later. A manual test does not need a timetable row.
+7. **Local testing**.
+   - Under **Open a manual session**, choose the class and the course, and the date. Leave the date empty to use today in the school timezone. Write a reason of at least 8 characters. An administrator can also choose the lecturer. Press **Open manual session**. The room and the device come from the class.
    - The page then shows that the session is open, the class code, the course, the room, the date, and the device assigned to that room. The present count stays at the number of people already saved. A new session starts at zero.
-   - A second open session in that room is refused.
-9. Under **Present a card**, the device should already be the one in that room. Choose the registered card, or type its UID. Press **Simulate RFID scan**.
-10. If the card, the room, and the enrollment are accepted, the page shows the student name returned by the server and opens the laptop camera. Allow the browser prompt. Press **Capture and verify**. The preview counts down from 3 and sends one JPEG. The request carries the verification session id only.
-11. Read the result in the words on the page. **It matches** and the green note mean attendance was saved. **It does not match** means it was not saved.
+   - A second open session for that class, or in its room, is refused.
+8. Under **Present a card**, the device should already be the one in that class's room. Choose the registered card, or type its UID. Press **Simulate RFID scan**.
+9. If the card, the class, and the enrollment are accepted, the page shows the student name returned by the server and opens the laptop camera. Allow the browser prompt. Press **Capture and verify**. The preview counts down from 3 and sends one JPEG. The request carries the verification session id only.
+10. Read the result in the words on the page. **It matches** and the green note mean attendance was saved. **It does not match** means it was not saved.
 
 Closing the camera, finishing the check, or leaving the page stops the camera.
 
@@ -50,7 +49,7 @@ Open `backend\.env` and add this line if it is missing, or change it to true. Th
 DEV_RFID_SIMULATION=true
 ```
 
-Leave `ENVIRONMENT=development`. Restart the API after you change the file. If this is the first time on this machine, the install, database upgrade, administrator account, and model download are in the root README under **Backend (PowerShell)**. The start command, from `backend` with the virtual environment active, is:
+Leave `ENVIRONMENT=development`. Restart the API after you change the file. If this is the first time on this machine, the install, database upgrade, administrator account, and model download are in the root README under **Backend (PowerShell)**. If the API says the database is missing a column, from `backend` with the virtual environment active run `python -m alembic upgrade head`. Do not delete the database. The start command is:
 
 ```powershell
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -87,7 +86,7 @@ The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Anot
 | This student is not enrolled in the open class and course | The card is known, but that student is not in this class and course. |
 | This card is unknown | The UID is not an active card for an active student. |
 | This student is already marked | This session already has attendance for that student. A second row was not saved. |
-| No attendance session is open in this device's room | Open a manual session for the room that device is assigned to. |
+| No attendance session is open in this device's room | Open a manual session for the class that device belongs to. |
 | The device is not in the session's room | The selected device belongs to a different room from the open session. |
 | More than one session is open in this room | The server will not guess the course. End the extra session. |
 | Camera permission was denied | Allow the camera for this site, then try again. Nothing was uploaded. |

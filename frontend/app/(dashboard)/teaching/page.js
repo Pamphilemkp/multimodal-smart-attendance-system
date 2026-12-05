@@ -17,8 +17,8 @@ export default function TeachingPage() {
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState(null);
   const [activity, setActivity] = useState(null);
-  const [manual, setManual] = useState({ course_id: "", school_class_id: "", classroom_id: "", session_date: "", reason: "" });
-  const [catalog, setCatalog] = useState({ courses: [], classes: [], rooms: [] });
+  const [manual, setManual] = useState({ course_id: "", school_class_id: "", session_date: "", reason: "" });
+  const [catalog, setCatalog] = useState({ courses: [], classes: [] });
 
   async function load() {
     const data = await api("/api/v1/teaching/today");
@@ -38,10 +38,9 @@ export default function TeachingPage() {
     Promise.all([
       api("/api/v1/courses?page_size=100&is_active=true"),
       api("/api/v1/school-classes?page_size=100&is_active=true"),
-      api("/api/v1/classrooms?page_size=100&is_active=true"),
     ])
-      .then(([courses, classes, rooms]) => {
-        if (!cancelled) setCatalog({ courses: courses.items, classes: classes.items, rooms: rooms.items });
+      .then(([courses, classes]) => {
+        if (!cancelled) setCatalog({ courses: courses.items, classes: classes.items });
       })
       .catch(() => {});
     return () => {
@@ -93,19 +92,23 @@ export default function TeachingPage() {
     event.preventDefault();
     setError("");
     try {
+      const chosen = catalog.classes.find((item) => String(item.id) === String(manual.school_class_id));
+      if (!chosen?.room_name) {
+        setError("Add a room name on this class before opening a session.");
+        return;
+      }
       const session = await api("/api/v1/attendance-sessions/open", {
         method: "POST",
         body: {
           course_id: Number(manual.course_id),
           school_class_id: Number(manual.school_class_id),
-          classroom_id: Number(manual.classroom_id),
           manual_reason: manual.reason,
           ...(manual.session_date ? { session_date: manual.session_date } : {}),
         },
       });
       setNotice("Manual session opened and audited. Students are not marked present.");
       setSelected(session);
-      setManual({ course_id: "", school_class_id: "", classroom_id: "", session_date: "", reason: "" });
+      setManual({ course_id: "", school_class_id: "", session_date: "", reason: "" });
       await load();
     } catch (err) {
       setError(err.message);
@@ -129,6 +132,7 @@ export default function TeachingPage() {
   if (!board && !error) return <p className="text-sm text-slate-500">Loading timetable…</p>;
 
   const today = board?.week?.find((day) => day.date === board.school_today);
+  const chosenClass = catalog.classes.find((item) => String(item.id) === String(manual.school_class_id)) || null;
 
   return (
     <div className="space-y-4">
@@ -194,7 +198,7 @@ export default function TeachingPage() {
       )}
       <form onSubmit={startManual} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2">
           <h2 className="md:col-span-2 font-semibold">Manual session</h2>
-          <p className="md:col-span-2 text-sm text-slate-500">Outside the timetable. Pick the same room the device is assigned to. A reason is required and the open is audited. Students are not marked present. The laptop camera is on Local testing.</p>
+          <p className="md:col-span-2 text-sm text-slate-500">Outside the timetable. Pick the class and the course. The room and the device follow from the class. A reason is required and the open is audited. Students are not marked present. The laptop camera is on Local testing.</p>
           <Field label="Course">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.course_id} onChange={(event) => setManual({ ...manual, course_id: event.target.value })} required>
               <option value="">Select</option>
@@ -207,12 +211,11 @@ export default function TeachingPage() {
               {catalog.classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{codeNameLabel(item.code, item.name)}</option>)}
             </select>
           </Field>
-          <Field label="Room">
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.classroom_id} onChange={(event) => setManual({ ...manual, classroom_id: event.target.value })} required>
-              <option value="">Select</option>
-              {catalog.rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
-            </select>
-          </Field>
+          <p className="md:col-span-2 text-sm text-slate-600">
+            {chosenClass?.room_name
+              ? `Room ${chosenClass.room_name}. The device in that room is used for the scan.`
+              : "The room is the place name on the class. Add one in Academics if this class does not have it yet."}
+          </p>
           <Field label="Date">
             <TextInput type="date" value={manual.session_date} onChange={(event) => setManual({ ...manual, session_date: event.target.value })} />
           </Field>

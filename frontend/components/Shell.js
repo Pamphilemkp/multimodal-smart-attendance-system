@@ -12,7 +12,6 @@ const LINKS = [
   ["/students", "Students"],
   ["/academics", "Academics"],
   ["/rfid", "RFID cards"],
-  ["/classrooms", "Rooms"],
   ["/devices", "Devices"],
   ["/attendance", "Attendance"],
   ["/reports", "Reports"],

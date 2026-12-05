@@ -22,22 +22,16 @@ function classLabel(item) {
   return codeNameLabel(item.code, item.name);
 }
 
-function roomLabel(room) {
-  if (!room) return "";
-  return room.code ? codeNameLabel(room.code, room.name) : room.name;
-}
-
 export default function SimulatePage() {
   const user = useSession();
   const admin = user.role === "administrator";
   const [enabled, setEnabled] = useState(null);
   const [production, setProduction] = useState(false);
-  const [catalog, setCatalog] = useState({ courses: [], classes: [], rooms: [], devices: [], cards: [], teachers: [] });
+  const [catalog, setCatalog] = useState({ courses: [], classes: [], devices: [], cards: [], teachers: [] });
   const [openSessions, setOpenSessions] = useState([]);
   const [manual, setManual] = useState({
     course_id: "",
     school_class_id: "",
-    classroom_id: "",
     teacher_user_id: "",
     session_date: "",
     reason: "",
@@ -52,10 +46,9 @@ export default function SimulatePage() {
   const [busy, setBusy] = useState(false);
 
   const loadCatalog = useCallback(async () => {
-    const [courses, classes, rooms, devicePage, cardPage, sessions] = await Promise.all([
+    const [courses, classes, devicePage, cardPage, sessions] = await Promise.all([
       api("/api/v1/courses?page_size=100&is_active=true"),
       api("/api/v1/school-classes?page_size=100&is_active=true"),
-      api("/api/v1/classrooms?page_size=100&is_active=true"),
       api("/api/v1/devices?page_size=100&is_active=true"),
       api("/api/v1/rfid-cards?page_size=100&is_active=true"),
       api("/api/v1/attendance-sessions?status=open"),
@@ -72,7 +65,6 @@ export default function SimulatePage() {
     const next = {
       courses: courses.items,
       classes: classes.items,
-      rooms: rooms.items,
       devices: devicePage.items,
       cards: cardPage.items,
       teachers,
@@ -124,10 +116,14 @@ export default function SimulatePage() {
     event.preventDefault();
     setError("");
     setNotice("");
+    const chosen = catalog.classes.find((item) => String(item.id) === String(manual.school_class_id));
+    if (!chosen?.room_name) {
+      setError("Add a room name on this class before opening a session.");
+      return;
+    }
     const body = {
       course_id: Number(manual.course_id),
       school_class_id: Number(manual.school_class_id),
-      classroom_id: Number(manual.classroom_id),
       manual_reason: manual.reason,
     };
     if (manual.session_date) body.session_date = manual.session_date;
@@ -135,7 +131,7 @@ export default function SimulatePage() {
     try {
       const session = await api("/api/v1/attendance-sessions/open", { method: "POST", body });
       setNotice("Manual session opened. Students are not marked present.");
-      setManual({ course_id: "", school_class_id: "", classroom_id: "", teacher_user_id: "", session_date: "", reason: "" });
+      setManual({ course_id: "", school_class_id: "", teacher_user_id: "", session_date: "", reason: "" });
       const loaded = await loadCatalog();
       const fresh = loaded.sessions.find((item) => item.id === session.id) || session;
       chooseFresh(fresh, loaded.devices);
@@ -233,6 +229,7 @@ export default function SimulatePage() {
   }
 
   const cardUid = form.card_choice || form.card_uid;
+  const chosenClass = catalog.classes.find((item) => String(item.id) === String(manual.school_class_id)) || null;
   const selectedCard = catalog.cards.find((card) => card.card_uid === cardUid);
   const selectedDevice = catalog.devices.find((device) => device.device_id === form.device_id);
   const roomDevices = active?.room_devices || [];
@@ -244,19 +241,17 @@ export default function SimulatePage() {
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">Local testing</p>
         <h1 className="text-2xl font-semibold">Local testing</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Open one attendance session for a class, course, room, and date. Then present that student&apos;s RFID card. The server finds the student from the card. If the card is accepted, this computer&apos;s camera takes one picture and compares it with that student&apos;s enrolled face.
+          Open one attendance session for a class and a course. The room and the device follow from the class. Then present that student&apos;s RFID card. The server finds the student from the card. If the card is accepted, this computer&apos;s camera takes one picture and compares it with that student&apos;s enrolled face.
         </p>
       </div>
       <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
-        <li>Create the records on Academics, Rooms, Devices, Students, and RFID cards if they are not there yet. Enroll a face on the student page before you expect a match.</li>
-        <li>Open a manual session below, or use one that is already open. Opening it does not mark anyone present. The schedule on Academics can still be edited; the scan uses the open session in the device&apos;s room.</li>
+        <li>On Academics, save the class with its room name, then assign a device to that class. Add the student, the course, and the card if they are not there yet. Enroll a face on the student page before you expect a match.</li>
+        <li>Open a manual session below, or use one that is already open. Opening it does not mark anyone present. The schedule on Academics can still be edited; the scan uses the open session in the class&apos;s room.</li>
         <li>Select the device in that room and a registered card, or type the card UID. Do not pick a student as the subject.</li>
         <li>Scan. On a waiting result, the laptop camera opens. Hold still through the countdown. One JPEG is sent with the verification session id only.</li>
       </ol>
       <p className="text-sm text-slate-600">
         <Link className="text-teal-800" href="/academics">Academics</Link>
-        {" · "}
-        <Link className="text-teal-800" href="/classrooms">Rooms</Link>
         {" · "}
         <Link className="text-teal-800" href="/devices">Devices</Link>
         {" · "}
@@ -273,7 +268,7 @@ export default function SimulatePage() {
         <div className="md:col-span-2">
           <h2 className="font-semibold">1. Open a manual session</h2>
           <p className="mt-1 text-sm text-slate-500">
-            An administrator, or the lecturer assigned to that class, can open this. A reason is stored in the audit log. A second open session in the same room is refused.
+            Pick the class and the course. The room and the device follow from the class. An administrator, or the lecturer assigned to that class, can open this. A reason is stored in the audit log. A second open session for that class, or in its room, is refused.
           </p>
         </div>
         <Field label="Class code">
@@ -292,14 +287,13 @@ export default function SimulatePage() {
             ))}
           </SelectInput>
         </Field>
-        <Field label="Room">
-          <SelectInput value={manual.classroom_id} onChange={(event) => setManual({ ...manual, classroom_id: event.target.value })} required>
-            <option value="">Select</option>
-            {catalog.rooms.map((item) => (
-              <option key={item.id} value={item.id}>{roomLabel(item)}</option>
-            ))}
-          </SelectInput>
-        </Field>
+        <p className="md:col-span-2 text-sm text-slate-600">
+          {chosenClass
+            ? (chosenClass.room_name
+              ? `Room ${chosenClass.room_name}. The device in that room is used for the scan.`
+              : "This class has no room yet. Type a room name on the class in Academics.")
+            : "The room is the place name on the class."}
+        </p>
         <Field label="Date">
           <TextInput type="date" value={manual.session_date} onChange={(event) => setManual({ ...manual, session_date: event.target.value })} />
         </Field>
@@ -332,7 +326,7 @@ export default function SimulatePage() {
                   <CodeName code={session.school_class_code} name={session.school_class_name} />
                   {" · "}
                   {session.course_name}
-                  {" · "}
+                  {" · Room "}
                   {session.classroom_name}
                   {" · "}
                   {deviceText(session)}
@@ -363,7 +357,7 @@ export default function SimulatePage() {
           </div>
           <p dir="ltr">Class code <CodeName code={active.school_class_code} name={active.school_class_name} /></p>
           <p dir="ltr">Course {courseLabel({ code: active.course_code, name: active.course_name })}</p>
-          <p dir="ltr">Room {roomLabel({ code: active.classroom_code, name: active.classroom_name })}</p>
+          <p dir="ltr">Room {active.classroom_name}</p>
           <p dir="ltr">Date {active.session_date}{active.teacher_name ? ` · Lecturer ${active.teacher_name}` : ""}</p>
           <p dir="ltr">Device in this room: {deviceText(active)}</p>
           {roomDevices.length === 0 && (
