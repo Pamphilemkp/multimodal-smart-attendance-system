@@ -1,0 +1,19 @@
+# Runtime dependencies verified on Python 3.14.10 (cp314 / abi3 wheels).
+# opencv-python-headless 4.14.0.94 publishes cp37-abi3 wheels, which install on
+# Python 3.14. OpenCV 4.14 exposes cv2.FaceDetectorYN and cv2.FaceRecognizerSF.
+fastapi==0.165.1
+uvicorn==0.55.0
+sqlalchemy==2.1.9
+alembic==1.20.1
+pydantic==2.14.4
+pydantic-settings==2.11.0
+argon2-cffi==25.1.0
+cryptography==51.0.1
+opencv-python-headless==4.14.0.94
+numpy==2.5.5
+httpx==0.29.0
+pyserial==3.5
+PyJWT==2.15.1
+python-multipart==0.0.34
+email-validator==2.4.0
+tzdata==2025.2
