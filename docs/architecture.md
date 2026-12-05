@@ -69,6 +69,26 @@ LCD, the red LED, the green LED, and the buzzer stay in firmware. Python returns
 
 If the school network drops, the current service has nowhere to queue a scan. A future device-side queue would keep `event_id` stable and replay `POST /api/v1/device/rfid/scans` when the link returns. The server already treats a replay of the same `event_id` as idempotent. That queue is not built.
 
+## Academic hierarchy
+
+The records follow the public organization of Cyprus International University, without claiming that this software is approved by CIU or that demo rooms are real CIU rooms. Sources: [Faculties and Schools](https://ciu.edu.tr/en/about-us/faculties-and-schools) and the [academic calendar](https://ciu.edu.tr/en/study/academic-calendar).
+
+```text
+University
+  Faculty or School          academic_units.unit_kind
+    Department               departments
+      Program                programs.degree_level
+        Course               a subject in a semester
+          Class              school_classes, codes such as cu111 or st202
+Academic year
+  Semester                   fall, spring, or summer
+Campus
+  Building                   example names only
+    Classroom                a physical room
+```
+
+A student's identity is a department, and a program when one is chosen. Enrollment in a class is separate: the class is the teaching group that meets in a classroom. Administrators create, update, and deactivate these records. Deactivation does not delete attendance. Lecturers can open their own sessions and read the timetable. They cannot delete a department or another faculty's records. That check is on the API, not only in the dashboard.
+
 ## Frontend
 
-The dashboard is a client-rendered JavaScript app. `lib/api.js` sends cookies and the CSRF header. A 401 refreshes once through `/api/v1/auth/refresh` and then retries. Pages cover overview, students, RFID cards, classrooms, devices, attendance, reports, activity, settings, and a development-only RFID simulation. The simulation calls the same scan service. It is omitted from the navigation when the server says the feature is off, and the route returns 404 in production.
+The dashboard is a client-rendered JavaScript app. `lib/api.js` sends cookies and the CSRF header. A 401 refreshes once through `/api/v1/auth/refresh` and then retries. Pages cover overview, students, RFID cards, classrooms, devices, academics, attendance, reports, activity, settings, and a development-only RFID simulation. The simulation calls the same scan service. It is omitted from the navigation when the server says the feature is off, and the route returns 404 in production. Student registration asks for a department. Class on the Academics page means a teaching group such as `cu111` or `st202`.

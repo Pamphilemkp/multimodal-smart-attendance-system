@@ -15,15 +15,19 @@ from app.schemas.dto import (
     CourseUpdate,
     EnrollmentIn,
     EnrollmentOut,
+    EnrollmentUpdate,
     OpenSessionIn,
     PageMeta,
     SchoolClassIn,
     SchoolClassOut,
     SchoolClassUpdate,
     StudentClassOut,
+    StudentClassUpdate,
     TeacherClassOut,
+    TeacherClassUpdate,
     TeacherCourseIn,
     TeacherCourseOut,
+    TeacherCourseUpdate,
     TimetableIn,
     TimetableOut,
     TimetableUpdate,
@@ -57,7 +61,7 @@ def list_classes(
 
 @router.post("/school-classes", response_model=SchoolClassOut, status_code=201)
 def create_class(body: SchoolClassIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.create_school_class(db, body.name, body.code, user.id)
+    return academic.create_school_class(db, body.name, body.code, user.id, body.program_id)
 
 
 @router.patch("/school-classes/{class_id}", response_model=SchoolClassOut)
@@ -90,6 +94,11 @@ def assign_student(class_id: int, body: AssignmentIn, user: User = Depends(requi
     return academic.assign_student_class(db, class_id, body.student_id, user.id)
 
 
+@router.patch("/student-class-assignments/{assignment_id}", response_model=StudentClassOut)
+def update_membership(assignment_id: int, body: StudentClassUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.update_student_class(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
+
+
 @router.delete("/student-class-assignments/{assignment_id}", response_model=StudentClassOut)
 def end_membership(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_student_class(db, assignment_id, user.id)
@@ -110,7 +119,16 @@ def list_courses(
 
 @router.post("/courses", response_model=CourseOut, status_code=201)
 def create_course(body: CourseIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.create_course(db, body.code, body.name, body.description, user.id)
+    return academic.create_course(
+        db,
+        body.code,
+        body.name,
+        body.description,
+        user.id,
+        body.department_id,
+        body.program_id,
+        body.semester_id,
+    )
 
 
 @router.patch("/courses/{course_id}", response_model=CourseOut)
@@ -140,6 +158,11 @@ def enroll(course_id: int, body: EnrollmentIn, user: User = Depends(require_admi
     return academic.enroll_student(db, course_id, body.school_class_id, body.student_id, user.id)
 
 
+@router.patch("/enrollments/{enrollment_id}", response_model=EnrollmentOut)
+def update_enrollment(enrollment_id: int, body: EnrollmentUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.update_enrollment(db, enrollment_id, body.model_dump(exclude_unset=True), user.id)
+
+
 @router.delete("/enrollments/{enrollment_id}", response_model=EnrollmentOut)
 def end_enrollment(enrollment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_enrollment(db, enrollment_id, user.id)
@@ -166,6 +189,11 @@ def assign_teacher_class(body: AssignmentIn, user: User = Depends(require_admin)
     return academic.assign_teacher_class(db, body.user_id, body.school_class_id, user.id)
 
 
+@router.patch("/teacher-class-assignments/{assignment_id}", response_model=TeacherClassOut)
+def update_teacher_class(assignment_id: int, body: TeacherClassUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.update_teacher_class(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
+
+
 @router.delete("/teacher-class-assignments/{assignment_id}", response_model=TeacherClassOut)
 def end_teacher_class(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_teacher_class(db, assignment_id, user.id)
@@ -187,6 +215,11 @@ def list_teacher_courses(
 @router.post("/teacher-course-assignments", response_model=TeacherCourseOut, status_code=201)
 def assign_teacher_course(body: TeacherCourseIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.assign_teacher_course(db, body.user_id, body.course_id, body.school_class_id, user.id)
+
+
+@router.patch("/teacher-course-assignments/{assignment_id}", response_model=TeacherCourseOut)
+def update_teacher_course(assignment_id: int, body: TeacherCourseUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.update_teacher_course(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
 
 
 @router.delete("/teacher-course-assignments/{assignment_id}", response_model=TeacherCourseOut)

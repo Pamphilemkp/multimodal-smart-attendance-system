@@ -11,18 +11,57 @@ from app.core.errors import AppError
 from app.core.security import generate_device_api_key, hash_device_key, hash_password
 from app.core.timeutil import as_utc, utcnow
 from app.core.uid import normalize_card_uid
-from app.models import Building, Classroom, DeviceEvent, DeviceNode, RFIDCard, RfidCardEvent, Student, User
+from app.models import AcademicUnit, Building, Classroom, Department, DeviceEvent, DeviceNode, Program, RFIDCard, RfidCardEvent, Student, User
 from app.services.audit import write_audit
 from app.services.listing import contains, paginate, sort_column
 from app.services.runtime import get_runtime
+from app.services.structure import require_active
+
+
+def _student_membership(db: Session, department_id: int | None, program_id: int | None):
+    department = require_active(db, Department, department_id, "Department") if department_id is not None else None
+    program = require_active(db, Program, program_id, "Program") if program_id is not None else None
+    if department is not None and program is not None and program.department_id != department.id:
+        raise AppError("That program does not belong to the selected department", 422)
+    if program is not None and department is None:
+        department = db.get(Department, program.department_id)
+    return department, program
+
+
+def pack_student(db: Session, student: Student) -> dict:
+    department = db.get(Department, student.department_id) if student.department_id else None
+    program = db.get(Program, student.program_id) if student.program_id else None
+    faculty = db.get(AcademicUnit, department.academic_unit_id) if department else None
+    return {
+        "id": student.id,
+        "student_number": student.student_number,
+        "first_name": student.first_name,
+        "last_name": student.last_name,
+        "class_name": student.class_name,
+        "department_id": student.department_id,
+        "program_id": student.program_id,
+        "department_name": department.name if department else None,
+        "program_name": program.name if program else None,
+        "faculty_name": faculty.name if faculty else None,
+        "email": student.email,
+        "is_active": student.is_active,
+        "created_at": student.created_at,
+        "updated_at": student.updated_at,
+    }
 
 
 def create_student(db: Session, data, actor_id: int) -> Student:
+    department, program = _student_membership(db, data.department_id, data.program_id)
+    legacy = (data.class_name or "").strip()
+    if department is not None:
+        legacy = department.name
     student = Student(
         student_number=data.student_number.strip(),
         first_name=data.first_name.strip(),
         last_name=data.last_name.strip(),
-        class_name=data.class_name.strip(),
+        class_name=legacy,
+        department_id=department.id if department else None,
+        program_id=program.id if program else None,
         email=str(data.email).lower() if data.email else None,
         is_active=True,
         created_at=utcnow(),
@@ -47,6 +86,16 @@ def update_student(db: Session, student_id: int, data, actor_id: int) -> Student
     changes = data.model_dump(exclude_unset=True)
     if "email" in changes:
         changes["email"] = str(changes["email"]).lower() if changes["email"] else None
+    if "class_name" in changes and not changes["class_name"]:
+        changes.pop("class_name")
+    if "department_id" in changes or "program_id" in changes:
+        department_id = changes["department_id"] if "department_id" in changes else student.department_id
+        program_id = changes["program_id"] if "program_id" in changes else student.program_id
+        department, program = _student_membership(db, department_id, program_id)
+        changes["department_id"] = department.id if department else None
+        changes["program_id"] = program.id if program else None
+        if department is not None and "class_name" not in changes:
+            changes["class_name"] = department.name
     for key, value in changes.items():
         if isinstance(value, str):
             value = value.strip()
@@ -78,12 +127,24 @@ def deactivate_student(db: Session, student_id: int, actor_id: int) -> Student:
 def list_students(db: Session, q: str | None, is_active: bool | None, class_name: str | None, sort: str, order: str, page: int, page_size: int):
     stmt = select(Student)
     if q:
+        department_match = (
+            select(Department.id)
+            .where(Department.id == Student.department_id, contains(Department.name, q) | contains(Department.code, q))
+            .exists()
+        )
+        program_match = (
+            select(Program.id)
+            .where(Program.id == Student.program_id, contains(Program.name, q) | contains(Program.code, q))
+            .exists()
+        )
         stmt = stmt.where(
             contains(Student.student_number, q)
             | contains(Student.first_name, q)
             | contains(Student.last_name, q)
             | contains(Student.class_name, q)
             | contains(Student.email, q)
+            | department_match
+            | program_match
         )
     if is_active is not None:
         stmt = stmt.where(Student.is_active.is_(is_active))
@@ -112,21 +173,15 @@ def student_detail(db: Session, student: Student) -> dict:
             BiometricConsent.purpose == "attendance_verification",
         )
     )
-    payload = {
-        "id": student.id,
-        "student_number": student.student_number,
-        "first_name": student.first_name,
-        "last_name": student.last_name,
-        "class_name": student.class_name,
-        "email": student.email,
-        "is_active": student.is_active,
-        "created_at": student.created_at,
-        "updated_at": student.updated_at,
+    payload = pack_student(db, student)
+    payload.update(
+        {
         "active_card_uid": card.card_uid if card else None,
         "face_enrolled": bool(templates) and consent is not None,
         "active_template_count": len(templates),
         "consent_active": consent is not None,
-    }
+        }
+    )
     return payload
 
 
@@ -153,6 +208,41 @@ def create_building(db: Session, data, actor_id: int) -> Building:
         db.rollback()
         raise AppError("Building code already exists", 409) from exc
     write_audit(db, actor_id, "building.created", "building", row.id, {"code": row.code})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def update_building(db: Session, building_id: int, data, actor_id: int) -> Building:
+    row = db.get(Building, building_id)
+    if row is None:
+        raise AppError("Building not found", 404)
+    changes = data.model_dump(exclude_unset=True)
+    if "code" in changes and changes["code"] is not None:
+        changes["code"] = require_short_code(changes["code"])
+    if "name" in changes and changes["name"]:
+        changes["name"] = changes["name"].strip()
+    for key, value in changes.items():
+        setattr(row, key, value.strip() if isinstance(value, str) else value)
+    row.updated_at = utcnow()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("Building code already exists", 409) from exc
+    write_audit(db, actor_id, "building.updated", "building", row.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def deactivate_building(db: Session, building_id: int, actor_id: int) -> Building:
+    row = db.get(Building, building_id)
+    if row is None:
+        raise AppError("Building not found", 404)
+    row.is_active = False
+    row.updated_at = utcnow()
+    write_audit(db, actor_id, "building.deactivated", "building", row.id, {"code": row.code})
     db.commit()
     db.refresh(row)
     return row
@@ -553,6 +643,14 @@ def update_user(db: Session, user_id: int, data, actor: User) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def deactivate_user(db: Session, user_id: int, actor: User) -> User:
+    class _Inactive:
+        def model_dump(self, exclude_unset=True):
+            return {"is_active": False}
+
+    return update_user(db, user_id, _Inactive(), actor)
 
 
 def list_users(db: Session, page: int, page_size: int):

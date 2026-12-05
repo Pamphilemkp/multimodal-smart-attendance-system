@@ -161,7 +161,7 @@ export default function SimulatePage() {
           <p className="text-slate-600" dir="ltr">
             {student.course_name || "Course"} · {student.school_class_name || "Class"} · {student.classroom_name || "Classroom"}
           </p>
-          <p className="text-slate-500">Scan time {student.rfid_scanned_at_local || "recorded by the server"} (school timezone). The browser clock is not the attendance time.</p>
+          <p className="text-slate-500">Scan time {student.rfid_scanned_at_local || "recorded by the server"} (campus timezone). The browser clock is not the attendance time.</p>
         </section>
       )}
       {cameraOpen && result?.result_code === "VERIFICATION_PENDING" && (

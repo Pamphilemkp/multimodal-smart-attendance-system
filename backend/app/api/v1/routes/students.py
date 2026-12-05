@@ -23,12 +23,18 @@ def list_students(
     db: Session = Depends(get_db),
 ):
     rows, total, page, page_size, pages = catalog.list_students(db, q, is_active, class_name, sort, order, page, page_size)
-    return StudentPage(items=rows, total=total, page=page, page_size=page_size, pages=pages)
+    return StudentPage(
+        items=[catalog.pack_student(db, row) for row in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+        pages=pages,
+    )
 
 
 @router.post("/students", response_model=StudentOut, status_code=201)
 def create_student(body: StudentIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return catalog.create_student(db, body, user.id)
+    return catalog.pack_student(db, catalog.create_student(db, body, user.id))
 
 
 @router.get("/students/{student_id}", response_model=StudentDetail)
@@ -39,9 +45,9 @@ def get_student(student_id: int, _: User = Depends(get_current_user), db: Sessio
 
 @router.patch("/students/{student_id}", response_model=StudentOut)
 def update_student(student_id: int, body: StudentUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return catalog.update_student(db, student_id, body, user.id)
+    return catalog.pack_student(db, catalog.update_student(db, student_id, body, user.id))
 
 
 @router.delete("/students/{student_id}", response_model=StudentOut)
 def delete_student(student_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return catalog.deactivate_student(db, student_id, user.id)
+    return catalog.pack_student(db, catalog.deactivate_student(db, student_id, user.id))

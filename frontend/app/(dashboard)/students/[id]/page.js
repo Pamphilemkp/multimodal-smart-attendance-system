@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { api } from "../../../../lib/api";
 import { useSession } from "../../../../components/Session";
-import { Banner, Button, Field, Panel, TextInput } from "../../../../components/ui";
+import { Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
 
 export default function StudentDetailPage() {
   const params = useParams();
@@ -18,6 +18,9 @@ export default function StudentDetailPage() {
   const [replace, setReplace] = useState(false);
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
+  const [departments, setDepartments] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [identity, setIdentity] = useState(null);
 
   async function load() {
     const [person, status] = await Promise.all([
@@ -26,6 +29,14 @@ export default function StudentDetailPage() {
     ]);
     setStudent(person);
     setFace(status);
+    setIdentity({
+      student_number: person.student_number,
+      first_name: person.first_name,
+      last_name: person.last_name,
+      email: person.email || "",
+      department_id: person.department_id ? String(person.department_id) : "",
+      program_id: person.program_id ? String(person.program_id) : "",
+    });
   }
 
   useEffect(() => {
@@ -36,9 +47,25 @@ export default function StudentDetailPage() {
       .then(([person, status]) => {
         setStudent(person);
         setFace(status);
+        setIdentity({
+          student_number: person.student_number,
+          first_name: person.first_name,
+          last_name: person.last_name,
+          email: person.email || "",
+          department_id: person.department_id ? String(person.department_id) : "",
+          program_id: person.program_id ? String(person.program_id) : "",
+        });
       })
       .catch((err) => setError(err.message));
-  }, [params.id]);
+    if (admin) {
+      Promise.all([api("/api/v1/departments"), api("/api/v1/programs")])
+        .then(([departmentRows, programRows]) => {
+          setDepartments(departmentRows);
+          setPrograms(programRows);
+        })
+        .catch((err) => setError(err.message));
+    }
+  }, [params.id, admin]);
 
   async function assign(event) {
     event.preventDefault();
@@ -91,8 +118,84 @@ export default function StudentDetailPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold" dir="ltr">{student.first_name} {student.last_name}</h1>
-        <p className="text-sm text-slate-500" dir="ltr">{student.student_number} · {student.class_name} · {student.is_active ? "Active" : "Inactive"}</p>
+        <p className="text-sm text-slate-500" dir="ltr">
+          {student.student_number} · {student.department_name || student.class_name || "No department"}
+          {student.program_name ? ` · ${student.program_name}` : ""} · {student.is_active ? "Active" : "Inactive"}
+        </p>
       </div>
+      {admin && identity && (
+        <Panel title="Department and program">
+          <form
+            className="grid gap-3 md:grid-cols-2"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setError("");
+              try {
+                await api(`/api/v1/students/${params.id}`, {
+                  method: "PATCH",
+                  body: {
+                    student_number: identity.student_number,
+                    first_name: identity.first_name,
+                    last_name: identity.last_name,
+                    email: identity.email,
+                    department_id: identity.department_id ? Number(identity.department_id) : null,
+                    program_id: identity.program_id ? Number(identity.program_id) : null,
+                  },
+                });
+                setNotice("Student record updated.");
+                await load();
+              } catch (err) {
+                setError(err.message);
+              }
+            }}
+          >
+            <Field label="Student number"><TextInput value={identity.student_number} onChange={(event) => setIdentity({ ...identity, student_number: event.target.value })} required /></Field>
+            <Field label="Email"><TextInput type="email" value={identity.email} onChange={(event) => setIdentity({ ...identity, email: event.target.value })} /></Field>
+            <Field label="First name"><TextInput value={identity.first_name} onChange={(event) => setIdentity({ ...identity, first_name: event.target.value })} required /></Field>
+            <Field label="Last name"><TextInput value={identity.last_name} onChange={(event) => setIdentity({ ...identity, last_name: event.target.value })} required /></Field>
+            <Field label="Department">
+              <SelectInput value={identity.department_id} onChange={(event) => setIdentity({ ...identity, department_id: event.target.value, program_id: "" })}>
+                <option value="">No department</option>
+                {departments.filter((item) => item.is_active || String(item.id) === identity.department_id).map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </SelectInput>
+            </Field>
+            <Field label="Program">
+              <SelectInput value={identity.program_id} onChange={(event) => setIdentity({ ...identity, program_id: event.target.value })}>
+                <option value="">No program</option>
+                {programs.filter((item) => !identity.department_id || String(item.department_id) === String(identity.department_id)).map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </SelectInput>
+            </Field>
+            <div className="md:col-span-2 flex gap-2">
+              <Button type="submit">Save record</Button>
+              <Button
+                type="button"
+                tone={student.is_active ? "danger" : "quiet"}
+                onClick={async () => {
+                  setError("");
+                  try {
+                    if (student.is_active) {
+                      await api(`/api/v1/students/${params.id}`, { method: "DELETE" });
+                      setNotice("Student deactivated. Past attendance stays.");
+                    } else {
+                      await api(`/api/v1/students/${params.id}`, { method: "PATCH", body: { is_active: true } });
+                      setNotice("Student reactivated.");
+                    }
+                    await load();
+                  } catch (err) {
+                    setError(err.message);
+                  }
+                }}
+              >
+                {student.is_active ? "Deactivate" : "Reactivate"}
+              </Button>
+            </div>
+          </form>
+        </Panel>
+      )}
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
       <div className="grid gap-4 lg:grid-cols-2">

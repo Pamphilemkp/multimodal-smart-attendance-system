@@ -302,7 +302,7 @@ def export_csv(db: Session, filters: dict) -> str:
             "timezone",
             "student_number",
             "student_name",
-            "class_name",
+            "department",
             "classroom_code",
             "classroom_name",
             "device_id",

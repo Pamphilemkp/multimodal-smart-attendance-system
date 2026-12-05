@@ -40,7 +40,7 @@ export default function Shell({ children }) {
     <div className="min-h-screen md:grid md:grid-cols-[240px_1fr]">
       <aside className={`${open ? "block" : "hidden"} border-b border-slate-800 bg-[#102033] text-slate-100 md:block`}>
         <div className="px-4 py-5">
-          <p className="text-xs uppercase tracking-[0.16em] text-teal-200">School attendance</p>
+          <p className="text-xs uppercase tracking-[0.16em] text-teal-200">University attendance</p>
           <p className="mt-1 text-lg font-semibold leading-tight">Multimodal desk</p>
         </div>
         <nav className="flex flex-col gap-1 px-2 pb-6">

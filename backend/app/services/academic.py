@@ -14,8 +14,11 @@ from app.core.timeutil import utcnow, weekday_name
 from app.models import (
     Classroom,
     Course,
+    Department,
     Enrollment,
+    Program,
     SchoolClass,
+    Semester,
     Student,
     StudentClassAssignment,
     TeacherClassAssignment,
@@ -25,14 +28,24 @@ from app.models import (
 )
 from app.services.audit import write_audit
 from app.services.listing import paginate
+from app.services.structure import require_active
 
 
 def _code(value: str) -> str:
     return require_short_code(value)
 
 
-def create_school_class(db: Session, name: str, code: str, actor_id: int) -> SchoolClass:
-    row = SchoolClass(name=name.strip(), code=_code(code), is_active=True, created_at=utcnow(), updated_at=utcnow())
+def create_school_class(db: Session, name: str, code: str, actor_id: int, program_id: int | None = None) -> SchoolClass:
+    if program_id is not None:
+        require_active(db, Program, program_id, "Program")
+    row = SchoolClass(
+        name=name.strip(),
+        code=_code(code),
+        program_id=program_id,
+        is_active=True,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
     db.add(row)
     try:
         db.flush()
@@ -53,6 +66,8 @@ def update_school_class(db: Session, class_id: int, changes: dict, actor_id: int
         changes["code"] = _code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+    if "program_id" in changes and changes["program_id"] is not None:
+        require_active(db, Program, changes["program_id"], "Program")
     for key, value in changes.items():
         setattr(row, key, value)
     row.updated_at = utcnow()
@@ -90,11 +105,24 @@ def list_school_classes(db: Session, q: str | None, is_active: bool | None, page
     return paginate(db, stmt, page, page_size)
 
 
-def create_course(db: Session, code: str, name: str, description: str | None, actor_id: int) -> Course:
+def create_course(
+    db: Session,
+    code: str,
+    name: str,
+    description: str | None,
+    actor_id: int,
+    department_id: int | None = None,
+    program_id: int | None = None,
+    semester_id: int | None = None,
+) -> Course:
+    _course_links(db, department_id, program_id, semester_id)
     row = Course(
         code=_code(code),
         name=name.strip(),
         description=(description or "").strip() or None,
+        department_id=department_id,
+        program_id=program_id,
+        semester_id=semester_id,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -121,6 +149,11 @@ def update_course(db: Session, course_id: int, changes: dict, actor_id: int) -> 
         changes["name"] = changes["name"].strip()
     if "description" in changes:
         changes["description"] = (changes["description"] or "").strip() or None
+    department_id = changes["department_id"] if "department_id" in changes else row.department_id
+    program_id = changes["program_id"] if "program_id" in changes else row.program_id
+    semester_id = changes["semester_id"] if "semester_id" in changes else row.semester_id
+    if any(key in changes for key in ("department_id", "program_id", "semester_id")):
+        _course_links(db, department_id, program_id, semester_id)
     for key, value in changes.items():
         setattr(row, key, value)
     row.updated_at = utcnow()
@@ -181,8 +214,6 @@ def assign_student_class(db: Session, school_class_id: int, student_id: int, act
         assigned_at=utcnow(),
     )
     db.add(assignment)
-    student.class_name = school_class.name
-    student.updated_at = utcnow()
     db.flush()
     write_audit(
         db,
@@ -195,6 +226,38 @@ def assign_student_class(db: Session, school_class_id: int, student_id: int, act
     db.commit()
     db.refresh(assignment)
     return assignment
+
+
+def update_student_class(db: Session, assignment_id: int, changes: dict, actor_id: int) -> StudentClassAssignment:
+    row = db.get(StudentClassAssignment, assignment_id)
+    if row is None:
+        raise AppError("Class assignment not found", 404)
+    student_id = changes.get("student_id", row.student_id)
+    school_class_id = changes.get("school_class_id", row.school_class_id)
+    active = changes.get("is_active", row.is_active)
+    if active:
+        _active_class(db, school_class_id)
+        student = db.get(Student, student_id)
+        if student is None or not student.is_active:
+            raise AppError("Student not found", 404)
+        existing = db.scalar(
+            select(StudentClassAssignment).where(
+                StudentClassAssignment.student_id == student_id,
+                StudentClassAssignment.school_class_id == school_class_id,
+                StudentClassAssignment.is_active.is_(True),
+                StudentClassAssignment.id != row.id,
+            )
+        )
+        if existing is not None:
+            raise AppError("That student is already in this class", 409)
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if "is_active" in changes:
+        row.ended_at = None if changes["is_active"] else utcnow()
+    write_audit(db, actor_id, "student_class.updated", "student_class_assignment", row.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(row)
+    return row
 
 
 def end_student_class(db: Session, assignment_id: int, actor_id: int) -> StudentClassAssignment:
@@ -267,6 +330,50 @@ def enroll_student(db: Session, course_id: int, school_class_id: int, student_id
     return row
 
 
+def update_enrollment(db: Session, enrollment_id: int, changes: dict, actor_id: int) -> Enrollment:
+    row = db.get(Enrollment, enrollment_id)
+    if row is None:
+        raise AppError("Enrollment not found", 404)
+    student_id = changes.get("student_id", row.student_id)
+    course_id = changes.get("course_id", row.course_id)
+    school_class_id = changes.get("school_class_id", row.school_class_id)
+    active = changes.get("is_active", row.is_active)
+    if active:
+        _active_course(db, course_id)
+        _active_class(db, school_class_id)
+        student = db.get(Student, student_id)
+        if student is None or not student.is_active:
+            raise AppError("Student not found", 404)
+        membership = db.scalar(
+            select(StudentClassAssignment).where(
+                StudentClassAssignment.student_id == student_id,
+                StudentClassAssignment.school_class_id == school_class_id,
+                StudentClassAssignment.is_active.is_(True),
+            )
+        )
+        if membership is None:
+            raise AppError("Assign the student to this class before enrolling them in the course", 409)
+        existing = db.scalar(
+            select(Enrollment).where(
+                Enrollment.student_id == student_id,
+                Enrollment.course_id == course_id,
+                Enrollment.school_class_id == school_class_id,
+                Enrollment.is_active.is_(True),
+                Enrollment.id != row.id,
+            )
+        )
+        if existing is not None:
+            raise AppError("That enrollment already exists", 409)
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if "is_active" in changes:
+        row.ended_at = None if changes["is_active"] else utcnow()
+    write_audit(db, actor_id, "enrollment.updated", "enrollment", row.id, {"fields": ",".join(sorted(changes))})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 def end_enrollment(db: Session, enrollment_id: int, actor_id: int) -> Enrollment:
     row = db.get(Enrollment, enrollment_id)
     if row is None:
@@ -308,6 +415,38 @@ def assign_teacher_class(db: Session, user_id: int, school_class_id: int, actor_
     db.add(row)
     db.flush()
     write_audit(db, actor_id, "teacher_class.assigned", "teacher_class_assignment", row.id, {"user_id": user_id, "school_class_id": school_class_id})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def update_teacher_class(db: Session, assignment_id: int, changes: dict, actor_id: int) -> TeacherClassAssignment:
+    row = db.get(TeacherClassAssignment, assignment_id)
+    if row is None:
+        raise AppError("Teacher class assignment not found", 404)
+    user_id = changes.get("user_id", row.user_id)
+    school_class_id = changes.get("school_class_id", row.school_class_id)
+    active = changes.get("is_active", row.is_active)
+    if active:
+        _teacher(db, user_id)
+        _active_class(db, school_class_id)
+        existing = db.scalar(
+            select(TeacherClassAssignment).where(
+                TeacherClassAssignment.user_id == user_id,
+                TeacherClassAssignment.school_class_id == school_class_id,
+                TeacherClassAssignment.is_active.is_(True),
+                TeacherClassAssignment.id != row.id,
+            )
+        )
+        if existing is not None:
+            raise AppError("That lecturer is already assigned to this class", 409)
+    elif "user_id" in changes:
+        _teacher(db, user_id)
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if "is_active" in changes:
+        row.ended_at = None if changes["is_active"] else utcnow()
+    write_audit(db, actor_id, "teacher_class.updated", "teacher_class_assignment", row.id, {"fields": ",".join(sorted(changes))})
     db.commit()
     db.refresh(row)
     return row
@@ -356,6 +495,41 @@ def assign_teacher_course(db: Session, user_id: int, course_id: int, school_clas
         row.id,
         {"user_id": user_id, "course_id": course_id, "school_class_id": school_class_id},
     )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def update_teacher_course(db: Session, assignment_id: int, changes: dict, actor_id: int) -> TeacherCourseAssignment:
+    row = db.get(TeacherCourseAssignment, assignment_id)
+    if row is None:
+        raise AppError("Teacher course assignment not found", 404)
+    user_id = changes.get("user_id", row.user_id)
+    course_id = changes.get("course_id", row.course_id)
+    school_class_id = changes.get("school_class_id", row.school_class_id)
+    active = changes.get("is_active", row.is_active)
+    if active:
+        _teacher(db, user_id)
+        _active_course(db, course_id)
+        _active_class(db, school_class_id)
+        existing = db.scalar(
+            select(TeacherCourseAssignment).where(
+                TeacherCourseAssignment.user_id == user_id,
+                TeacherCourseAssignment.course_id == course_id,
+                TeacherCourseAssignment.school_class_id == school_class_id,
+                TeacherCourseAssignment.is_active.is_(True),
+                TeacherCourseAssignment.id != row.id,
+            )
+        )
+        if existing is not None:
+            raise AppError("That lecturer is already assigned to this class and course", 409)
+    elif "user_id" in changes:
+        _teacher(db, user_id)
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if "is_active" in changes:
+        row.ended_at = None if changes["is_active"] else utcnow()
+    write_audit(db, actor_id, "teacher_course.updated", "teacher_course_assignment", row.id, {"fields": ",".join(sorted(changes))})
     db.commit()
     db.refresh(row)
     return row
@@ -549,6 +723,15 @@ def visible_class_ids(db: Session, user: User) -> set[int] | None:
         )
     ).all()
     return set(rows)
+
+
+def _course_links(db: Session, department_id: int | None, program_id: int | None, semester_id: int | None) -> None:
+    department = require_active(db, Department, department_id, "Department") if department_id is not None else None
+    program = require_active(db, Program, program_id, "Program") if program_id is not None else None
+    if semester_id is not None:
+        require_active(db, Semester, semester_id, "Semester")
+    if department is not None and program is not None and program.department_id != department.id:
+        raise AppError("That program does not belong to the selected department", 422)
 
 
 def _active_class(db: Session, class_id: int) -> SchoolClass:

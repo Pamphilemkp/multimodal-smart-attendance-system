@@ -14,7 +14,8 @@ export default function ClassroomsPage() {
   const [notice, setNotice] = useState("");
   const [buildings, setBuildings] = useState([]);
   const [buildingForm, setBuildingForm] = useState({ name: "", code: "" });
-  const [form, setForm] = useState({ name: "", code: "", location: "", building_id: "" });
+  const [form, setForm] = useState({ id: null, name: "", code: "", location: "", building_id: "" });
+  const [buildingEdit, setBuildingEdit] = useState(null);
 
   async function load() {
     const [rooms, buildingRows] = await Promise.all([
@@ -38,30 +39,30 @@ export default function ClassroomsPage() {
     event.preventDefault();
     setError("");
     try {
-      await api("/api/v1/classrooms", {
-        method: "POST",
-        body: {
-          name: form.name,
-          code: form.code,
-          location: form.location,
-          building_id: form.building_id ? Number(form.building_id) : null,
-        },
-      });
-      setForm({ name: "", code: "", location: "", building_id: "" });
-      setNotice("Classroom saved.");
-      await load();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function createBuilding(event) {
-    event.preventDefault();
-    setError("");
-    try {
-      await api("/api/v1/buildings", { method: "POST", body: buildingForm });
-      setBuildingForm({ name: "", code: "" });
-      setNotice("Building saved. Example names only; this is not a real CIU building.");
+      if (form.id) {
+        await api(`/api/v1/classrooms/${form.id}`, {
+          method: "PATCH",
+          body: {
+            name: form.name,
+            code: form.code,
+            location: form.location,
+            building_id: form.building_id ? Number(form.building_id) : null,
+          },
+        });
+        setNotice("Classroom updated.");
+      } else {
+        await api("/api/v1/classrooms", {
+          method: "POST",
+          body: {
+            name: form.name,
+            code: form.code,
+            location: form.location,
+            building_id: form.building_id ? Number(form.building_id) : null,
+          },
+        });
+        setNotice("Classroom saved.");
+      }
+      setForm({ id: null, name: "", code: "", location: "", building_id: "" });
       await load();
     } catch (err) {
       setError(err.message);
@@ -80,20 +81,78 @@ export default function ClassroomsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Classrooms</h1>
+      <div>
+        <h1 className="text-2xl font-semibold">Classrooms</h1>
+        <p className="text-sm text-slate-500">A classroom is a physical room. Building names on this desk are examples, not official CIU rooms.</p>
+      </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
+      {rows === null && !error && <p className="text-sm text-slate-500">Loading rooms…</p>}
       {admin && (
-        <form onSubmit={createBuilding} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3">
-          <h2 className="md:col-span-3 font-semibold">Campus building</h2>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setError("");
+            try {
+              if (buildingEdit) {
+                await api(`/api/v1/buildings/${buildingEdit}`, { method: "PATCH", body: buildingForm });
+                setNotice("Building updated. Example names only; this is not a real CIU building.");
+              } else {
+                await api("/api/v1/buildings", { method: "POST", body: buildingForm });
+                setNotice("Building saved. Example names only; this is not a real CIU building.");
+              }
+              setBuildingForm({ name: "", code: "" });
+              setBuildingEdit(null);
+              await load();
+            } catch (err) {
+              setError(err.message);
+            }
+          }}
+          className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3"
+        >
+          <h2 className="md:col-span-3 font-semibold">{buildingEdit ? "Edit building" : "Campus building"}</h2>
           <Field label="Name"><TextInput value={buildingForm.name} onChange={(event) => setBuildingForm({ ...buildingForm, name: event.target.value })} required /></Field>
           <Field label="Code"><TextInput dir="ltr" value={buildingForm.code} onChange={(event) => setBuildingForm({ ...buildingForm, code: event.target.value })} required /></Field>
-          <div className="flex items-end"><Button type="submit">Add building</Button></div>
+          <div className="flex items-end gap-2">
+            <Button type="submit">{buildingEdit ? "Save building" : "Add building"}</Button>
+            {buildingEdit && <Button type="button" tone="quiet" onClick={() => { setBuildingEdit(null); setBuildingForm({ name: "", code: "" }); }}>Cancel</Button>}
+          </div>
         </form>
+      )}
+      {buildings.length > 0 && (
+        <ul className="space-y-1 rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
+          {buildings.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-1 last:border-0">
+              <span dir="ltr">{codeNameLabel(item.code, item.name)}{item.is_active ? "" : " · inactive"}</span>
+              {admin && (
+                <span className="space-x-3">
+                  <button type="button" className="text-teal-800" onClick={() => { setBuildingEdit(item.id); setBuildingForm({ name: item.name, code: item.code }); }}>Edit</button>
+                  {item.is_active && (
+                    <button
+                      type="button"
+                      className="text-rose-700"
+                      onClick={async () => {
+                        try {
+                          await api(`/api/v1/buildings/${item.id}`, { method: "DELETE" });
+                          setNotice("Building deactivated. Rooms stay, and attendance history stays.");
+                          await load();
+                        } catch (err) {
+                          setError(err.message);
+                        }
+                      }}
+                    >
+                      Deactivate
+                    </button>
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {admin && (
         <form onSubmit={create} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4">
-          <h2 className="md:col-span-4 font-semibold">Room</h2>
+          <h2 className="md:col-span-4 font-semibold">{form.id ? "Edit room" : "Room"}</h2>
           <Field label="Name"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
           <Field label="Code"><TextInput dir="ltr" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} required /></Field>
           <Field label="Building">
@@ -105,7 +164,10 @@ export default function ClassroomsPage() {
             </select>
           </Field>
           <Field label="Location"><TextInput value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} /></Field>
-          <div className="flex items-end"><Button type="submit">Add room</Button></div>
+          <div className="flex items-end gap-2">
+            <Button type="submit">{form.id ? "Save room" : "Add room"}</Button>
+            {form.id && <Button type="button" tone="quiet" onClick={() => setForm({ id: null, name: "", code: "", location: "", building_id: "" })}>Cancel</Button>}
+          </div>
         </form>
       )}
       {rows && rows.items.length === 0 && <Empty>No classrooms yet.</Empty>}
@@ -121,7 +183,10 @@ export default function ClassroomsPage() {
                   <td className="px-3 py-2" dir="ltr">{buildings.find((item) => item.id === room.building_id)?.name || "—"}</td>
                   <td className="px-3 py-2" dir="ltr">{room.location || "—"}</td>
                   <td className="px-3 py-2">{room.is_active ? "Active" : "Inactive"}</td>
-                  <td className="px-3 py-2 text-right">{admin && room.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(room.id)}>Deactivate</button>}</td>
+                  <td className="px-3 py-2 text-right space-x-3">
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setForm({ id: room.id, name: room.name, code: room.code, location: room.location || "", building_id: room.building_id ? String(room.building_id) : "" })}>Edit</button>}
+                    {admin && room.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(room.id)}>Deactivate</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -18,6 +18,7 @@ export default function DevicesPage() {
   const [form, setForm] = useState(EMPTY);
   const [secret, setSecret] = useState("");
   const [events, setEvents] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   async function load() {
     const [devices, classrooms] = await Promise.all([
@@ -112,6 +113,7 @@ export default function DevicesPage() {
                   <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, classroom_id: device.classroom_id ? String(device.classroom_id) : "", camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
                     {admin && device.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(device.id)}>Deactivate</button>}
                   </td>
                 </tr>
@@ -133,6 +135,52 @@ export default function DevicesPage() {
             ))}
           </ul>
         </section>
+      )}
+      {editing && (
+        <form
+          className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setError("");
+            try {
+              await api(`/api/v1/devices/${editing.id}`, {
+                method: "PATCH",
+                body: {
+                  name: editing.name,
+                  classroom_id: editing.classroom_id ? Number(editing.classroom_id) : null,
+                  clear_classroom: !editing.classroom_id,
+                  camera_capture_url: editing.camera_capture_url || null,
+                  is_active: editing.is_active,
+                },
+              });
+              setEditing(null);
+              setNotice("Device updated.");
+              await load();
+            } catch (err) {
+              setError(err.message);
+            }
+          }}
+        >
+          <h2 className="md:col-span-2 font-semibold">Edit device</h2>
+          <Field label="Name"><TextInput value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></Field>
+          <Field label="Classroom">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.classroom_id} onChange={(event) => setEditing({ ...editing, classroom_id: event.target.value })}>
+              <option value="">Unassigned</option>
+              {rooms.map((room) => <option key={room.id} value={room.id}>{codeNameLabel(room.code, room.name)}</option>)}
+            </select>
+          </Field>
+          <Field label="Camera capture URL">
+            <TextInput value={editing.camera_capture_url} onChange={(event) => setEditing({ ...editing, camera_capture_url: event.target.value })} />
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={editing.is_active} onChange={(event) => setEditing({ ...editing, is_active: event.target.checked })} />
+            Active
+          </label>
+          <div className="flex gap-2">
+            <Button type="submit">Save device</Button>
+            <Button type="button" tone="quiet" onClick={() => setEditing(null)}>Cancel</Button>
+          </div>
+        </form>
       )}
       {secret && (
         <Modal title="Device API key" onClose={() => setSecret("")}>

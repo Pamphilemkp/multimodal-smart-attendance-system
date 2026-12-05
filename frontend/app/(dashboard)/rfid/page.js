@@ -14,6 +14,7 @@ export default function RfidPage() {
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ student_id: "", card_uid: "", replace: false });
   const [history, setHistory] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   async function load() {
     const [cards, people] = await Promise.all([
@@ -110,6 +111,7 @@ export default function RfidPage() {
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: card.id, student_id: String(card.student_id), is_active: card.is_active })}>Edit</button>}
                     {admin && card.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(card.id)}>Deactivate</button>}
                   </td>
                 </tr>
@@ -117,6 +119,41 @@ export default function RfidPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {editing && (
+        <form
+          className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setError("");
+            try {
+              await api(`/api/v1/rfid-cards/${editing.id}`, {
+                method: "PATCH",
+                body: { student_id: Number(editing.student_id), is_active: editing.is_active },
+              });
+              setEditing(null);
+              setNotice("RFID card updated.");
+              await load();
+            } catch (err) {
+              setError(err.message);
+            }
+          }}
+        >
+          <h2 className="md:col-span-3 font-semibold">Edit card</h2>
+          <Field label="Student">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.student_id} onChange={(event) => setEditing({ ...editing, student_id: event.target.value })} required>
+              {students.map((student) => <option key={student.id} value={student.id}>{student.student_number} · {student.first_name} {student.last_name}</option>)}
+            </select>
+          </Field>
+          <label className="flex items-end gap-2 text-sm">
+            <input type="checkbox" checked={editing.is_active} onChange={(event) => setEditing({ ...editing, is_active: event.target.checked })} />
+            Active
+          </label>
+          <div className="flex items-end gap-2">
+            <Button type="submit">Save card</Button>
+            <Button type="button" tone="quiet" onClick={() => setEditing(null)}>Cancel</Button>
+          </div>
+        </form>
       )}
       {history && (
         <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">

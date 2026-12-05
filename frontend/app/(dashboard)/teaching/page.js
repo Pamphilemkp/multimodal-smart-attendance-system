@@ -133,7 +133,7 @@ export default function TeachingPage() {
       <div>
         <h1 className="text-2xl font-semibold">My classes</h1>
         <p className="text-sm text-slate-500">
-          {board ? `${board.school_today} · ${board.timezone}` : "School timetable"} · {user.full_name}
+          {board ? `${board.school_today} · ${board.timezone}` : "Campus timetable"} · {user.full_name}
         </p>
       </div>
       <Banner kind="success">{notice}</Banner>

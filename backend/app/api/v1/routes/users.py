@@ -34,3 +34,8 @@ def create_user(body: UserCreate, user: User = Depends(require_admin), db: Sessi
 @router.patch("/users/{user_id}", response_model=UserOut)
 def update_user(user_id: int, body: UserUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.update_user(db, user_id, body, user)
+
+
+@router.delete("/users/{user_id}", response_model=UserOut)
+def delete_user(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return catalog.deactivate_user(db, user_id, user)

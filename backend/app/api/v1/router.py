@@ -13,6 +13,7 @@ from app.api.v1.routes import (
     health,
     rfid,
     settings,
+    structure,
     students,
     users,
     verification,
@@ -26,6 +27,7 @@ api_router.include_router(face.router, tags=["face"])
 api_router.include_router(rfid.router, tags=["rfid"])
 api_router.include_router(classrooms.router, tags=["classrooms"])
 api_router.include_router(academic.router, tags=["academics"])
+api_router.include_router(structure.router, tags=["structure"])
 api_router.include_router(devices.router, tags=["devices"])
 api_router.include_router(verification.router, tags=["verification"])
 api_router.include_router(device_gateway.router, prefix="/device", tags=["device"])

@@ -32,7 +32,7 @@ export default function LoginPage() {
         <p className="text-xs uppercase tracking-[0.18em] text-teal-200">Multimodal Smart Attendance</p>
         <h1 className="mt-4 max-w-md text-4xl font-semibold leading-tight">RFID finds the student. The camera checks that student.</h1>
         <p className="mt-4 max-w-md text-sm leading-6 text-slate-300">
-          A card scan never searches every face in the school. Attendance is stored only when the card and that student&apos;s own template both succeed.
+          A card scan never searches every face in the university. Attendance is stored only when the card and that student&apos;s own template both succeed.
         </p>
       </section>
       <section className="flex items-center justify-center px-4 py-12">

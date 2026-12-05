@@ -18,7 +18,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## Migrations
 
-Alembic scripts are in `app/db/migrations`. `0001_initial` creates the original tables. `0002_academic` adds classes, courses, timetables, attendance sessions, and the official RFID timestamp columns. `0003_structure` adds campus buildings, academic units, departments, programs, academic years, and semesters, and nullable links from rooms, courses, and classes. All three are forward-only additions. Existing rows stay.
+Alembic scripts are in `app/db/migrations`. `0001_initial` creates the original tables. `0002_academic` adds classes, courses, timetables, attendance sessions, and the official RFID timestamp columns. `0003_structure` adds campus buildings, academic units (faculties and schools), departments, programs, academic years, and semesters, and nullable links from rooms, courses, and classes. `0004_ciu` adds nullable `unit_kind`, `degree_level`, `term`, and student `department_id` / `program_id` columns. All four are forward-only additions. Existing rows stay. A class code such as `cu111` or `st202` is a teaching group, not a department.
 
 Optional local sample data, only when `ENVIRONMENT` is not `production`:
 

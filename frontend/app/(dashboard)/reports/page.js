@@ -58,7 +58,7 @@ export default function ReportsPage() {
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
       <form onSubmit={runDaily} className="flex flex-wrap items-end gap-3">
-        <Field label="School date"><TextInput type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field>
+        <Field label="Campus date"><TextInput type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field>
         <Button type="submit" tone="quiet">Daily report</Button>
         <Button type="button" onClick={exportCsv}>Export CSV</Button>
       </form>

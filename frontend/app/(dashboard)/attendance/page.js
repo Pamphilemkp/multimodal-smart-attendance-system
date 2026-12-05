@@ -55,7 +55,7 @@ export default function AttendancePage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Attendance</h1>
-        <p className="text-sm text-slate-500">Times are shown in the school timezone. Failures are not attendance rows.</p>
+        <p className="text-sm text-slate-500">Times are shown in the campus timezone. Failures are not attendance rows.</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>

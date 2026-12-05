@@ -1,6 +1,8 @@
 # Multimodal Smart Attendance System
 
-A school attendance desk where an RFID card identifies one student and a camera checks that student's own enrolled face template. Attendance is stored only when both checks succeed, and only for the course session that is open in that classroom. A failed check does not create a row. Opening a session does not mark the class present.
+A university attendance desk where an RFID card identifies one student and a camera checks that student's own enrolled face template. Attendance is stored only when both checks succeed, and only for the course session that is open in that classroom. A failed check does not create a row. Opening a session does not mark the class present.
+
+The academic records follow the shape used by Cyprus International University: a faculty or school, a department inside it, a program (associate, undergraduate, master's, doctoral, or certificate), a course, and a class. In this product a class is the scheduled teaching group, with a code such as `cu111` or `st202`. A classroom is a physical room. This software is not an official CIU system, and demo rooms are examples rather than real CIU rooms. The public description of that hierarchy is on [Faculties and Schools](https://ciu.edu.tr/en/about-us/faculties-and-schools) and the [academic calendar](https://ciu.edu.tr/en/study/academic-calendar) (Fall, Spring, and Summer).
 
 The official attendance time is the UTC clock on the API server at the moment the RFID request is processed. The dashboard and CSV show that instant in the school timezone (`Asia/Nicosia` unless `SCHOOL_TIMEZONE` says otherwise). A browser clock or a device clock is not accepted.
 
@@ -26,7 +28,7 @@ Staff can record manual attendance with a written reason. An administrator can c
 
 ## Current status
 
-Implemented and covered by automated tests: staff login, students, classes, courses, enrollments, teacher assignments, timetables with overlap checks, classrooms, devices, RFID assignment history, attendance sessions, verification, image checks, session-scoped duplicate prevention, device-event idempotency, manual override and correction with an audit log, reports, CSV export, the dashboard, and a development RFID plus webcam page.
+Implemented and covered by automated tests: staff login, students with a department and optional program, faculties and schools, departments, programs, classes, courses, enrollments, lecturer assignments, timetables with overlap checks, classrooms, devices, RFID assignment history, attendance sessions, verification, image checks, session-scoped duplicate prevention, device-event idempotency, manual override and correction with an audit log, reports, CSV export, the dashboard, and a development RFID plus webcam page. Administrators can create, update, and deactivate those academic records. Lecturers cannot.
 
 Waiting on hardware, and not claimed as done:
 
@@ -262,11 +264,11 @@ Production ignores the flag and the route stays HTTP 404.
 1. In `backend/.env`, set `DEV_RFID_SIMULATION=true` only on this machine. Leave `ENVIRONMENT=development`.
 2. Restart the API (`Ctrl+C`, then `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from `backend` with the virtual environment active).
 3. Sign in at <http://127.0.0.1:3000/login>.
-4. Register a student on **Students** (`/students`): **Add student**, then **Save**.
-5. Open that student's page (`/students/{id}`). Under **Face enrollment**, choose a JPEG or PNG, confirm the consent checkbox, and press **Enroll**. Without a template the later face check cannot succeed.
-6. On **RFID cards** (`/rfid`), select that student, enter the card UID, and press the assign button.
-7. On **Academics** (`/academics`), **Add class**, **Add course**, assign the student with **Student class** → **Assign**, then **Course enrollment** → **Enroll**. The student must belong to the class before enrollment.
-8. On **Settings** (`/settings`), under **Staff account**, create a teacher (role Teacher). Back on **Academics**, use **Teacher assignment** → **Assign teacher** for that class and course.
+4. Register a student on **Students** (`/students`): **Add student**, choose a **Department** and, if you have one, a **Program**, then **Save**. The form does not ask for a class. Class codes such as `cu111` are assigned later.
+5. Open that student's page (`/students/{id}`). Under **Department and program**, an administrator can change the record. Under **Face enrollment**, choose a JPEG or PNG, confirm the consent checkbox, and press **Enroll**. Without a template the later face check cannot succeed.
+6. On **RFID cards** (`/rfid`), select that student, enter the card UID, and press the assign button. **Edit** can move the card to another student or mark it inactive.
+7. On **Academics** (`/academics`), add a faculty or school, a department, a program, a **Class** (code such as `st202` or `cu111`), and a course. Under **Assignments**, add the student to the class, then enroll them in the course. The student must belong to the class before enrollment. The same tab can edit or remove an enrollment and a lecturer assignment.
+8. On **Settings** (`/settings`), under **Staff account**, create a lecturer. Back on **Academics**, use **Assign lecturer** for that class and course. A lecturer cannot delete a department or any other faculty record.
 9. On **Classrooms** (`/classrooms`), **Add building** (a fictional name such as `DEMO North Hall`), then **Add room** and select that building.
 10. On **Devices** (`/devices`), **Create device**, choose that room, and leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key.
 11. On **Academics**, **Add timetable entry** for the course, class, teacher, and room. Then open **My classes** (`/teaching`) and press **Start attendance** on today's lesson, or **Open manual session** with a reason of at least 8 characters. Opening the session does not mark anyone present.

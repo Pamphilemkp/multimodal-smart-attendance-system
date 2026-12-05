@@ -22,7 +22,9 @@ Device routes under `/api/v1/device` do not use the CSRF cookie. Every other mut
 | GET | `/auth/me` | Access cookie |
 | GET | `/auth/csrf` | Issues a CSRF cookie when the browser has none |
 
-Roles are `administrator` and `teacher`. Teachers can read catalog data, read reports, record manual attendance, and open or close a session only for a class and course they are assigned to. Administrators create and change students, cards, classrooms, devices, classes, courses, timetables, face enrollment, settings, and staff accounts, and they can open or close any session. Deleting a student, classroom, device, card, class, or course deactivates it. Past attendance stays.
+Roles are `administrator` and `teacher`. Teachers can read catalog data, read reports, record manual attendance, and open or close a session only for a class and course they are assigned to. They cannot create, update, or delete faculties, departments, programs, courses, classes, enrollments, timetables, or another faculty's records. Administrators create, update, and deactivate students, departments, programs, cards, buildings, classrooms, devices, classes, courses, enrollments, lecturer assignments, timetables, academic years, semesters, face enrollment, settings, and staff accounts, and they can open or close any session. Deleting a student, department, program, faculty, classroom, building, device, card, class, course, academic year, or semester deactivates it. Deleting an enrollment or a lecturer assignment ends that link. Past attendance stays.
+
+A student is registered with `department_id` and optional `program_id`. `class_name` is optional and is not the teaching-group class. When a department is set and `class_name` is omitted, the stored label becomes the department name so older rows still have a readable group. Class codes such as `st 101` are stored as `st101`.
 
 ## Health
 
@@ -46,28 +48,39 @@ All of these require a staff session. List endpoints accept `page`, `page_size`,
 | DELETE | `/students/{student_id}/face` | deletes templates and revokes consent |
 | GET, POST | `/rfid-cards` | POST body `{ student_id, card_uid, replace }` |
 | PATCH, DELETE | `/rfid-cards/{card_id}` | |
+| GET, POST | `/academic-units` | POST is admin. Faculty, school, institute, or vocational school. `{ name, code, unit_kind }` |
+| GET, PATCH, DELETE | `/academic-units/{unit_id}` | admin write. DELETE deactivates |
+| GET, POST | `/departments` | POST is admin. `{ name, code, academic_unit_id }` |
+| GET, PATCH, DELETE | `/departments/{department_id}` | admin write. DELETE deactivates |
+| GET, POST | `/programs` | POST is admin. `{ name, code, department_id, degree_level }` |
+| GET, PATCH, DELETE | `/programs/{program_id}` | admin write. DELETE deactivates |
+| GET, POST | `/academic-years` | POST is admin. `{ name, code, starts_on, ends_on }` |
+| GET, PATCH, DELETE | `/academic-years/{year_id}` | admin write. DELETE deactivates |
+| GET, POST | `/semesters` | POST is admin. `{ name, code, academic_year_id, starts_on, ends_on, term }` with term `fall`, `spring`, or `summer` |
+| GET, PATCH, DELETE | `/semesters/{semester_id}` | admin write. DELETE deactivates |
 | GET, POST | `/buildings` | POST. `{ name, code }`. Duplicate code is HTTP 409 |
+| PATCH, DELETE | `/buildings/{building_id}` | admin. DELETE deactivates and does not remove rooms |
 | GET, POST | `/classrooms` | POST. Optional `building_id` links the room to a campus building |
 | GET, PATCH, DELETE | `/classrooms/{classroom_id}` | |
 | GET, POST | `/devices` | POST returns `api_key` once |
 | GET, PATCH, DELETE | `/devices/{device_pk}` | GET does not return the key |
 | POST | `/devices/{device_pk}/rotate-key` | returns a new key once |
-| GET, POST | `/users` | administrators |
-| PATCH | `/users/{user_id}` | administrators |
+| GET, POST | `/users` | administrators. Role `teacher` is a lecturer |
+| PATCH, DELETE | `/users/{user_id}` | administrators. DELETE deactivates and refuses the last administrator |
 | GET, POST | `/school-classes` | POST is admin |
 | PATCH, DELETE | `/school-classes/{class_id}` | admin |
-| POST | `/school-classes/{class_id}/students` | admin. Body `{ student_id }` |
+| POST | `/school-classes/{class_id}/students` | admin. Body `{ student_id }`. This is class membership, not the student's department |
 | GET | `/student-class-assignments` | |
-| DELETE | `/student-class-assignments/{assignment_id}` | admin |
+| PATCH, DELETE | `/student-class-assignments/{assignment_id}` | admin. DELETE ends the membership |
 | GET, POST | `/courses` | POST is admin |
 | PATCH, DELETE | `/courses/{course_id}` | admin |
 | GET | `/enrollments` | |
 | POST | `/courses/{course_id}/enrollments` | admin. Body `{ student_id, school_class_id }` |
-| DELETE | `/enrollments/{enrollment_id}` | admin |
+| PATCH, DELETE | `/enrollments/{enrollment_id}` | admin. PATCH can change course, class, or student. DELETE ends the enrollment |
 | GET, POST | `/teacher-class-assignments` | POST is admin |
-| DELETE | `/teacher-class-assignments/{assignment_id}` | admin |
+| PATCH, DELETE | `/teacher-class-assignments/{assignment_id}` | admin |
 | GET, POST | `/teacher-course-assignments` | POST is admin. Body `{ user_id, course_id, school_class_id }` |
-| DELETE | `/teacher-course-assignments/{assignment_id}` | admin |
+| PATCH, DELETE | `/teacher-course-assignments/{assignment_id}` | admin |
 | GET, POST | `/timetable` | POST is admin. Overlaps are HTTP 409 |
 | PATCH, DELETE | `/timetable/{entry_id}` | admin |
 | GET | `/devices/{device_pk}/events` | recent scans, no API key |
