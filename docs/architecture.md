@@ -71,7 +71,7 @@ If the school network drops, the current service has nowhere to queue a scan. A 
 
 ## Academic hierarchy
 
-The records follow the public organization of Cyprus International University, without claiming that this software is approved by CIU or that demo rooms are real CIU rooms. Sources: [Faculties and Schools](https://ciu.edu.tr/en/about-us/faculties-and-schools) and the [academic calendar](https://ciu.edu.tr/en/study/academic-calendar).
+The records follow the public organization of Cyprus International University. This software is not an official CIU product, and demo rooms are not real CIU rooms. A faculty, school, or department is stored by name, with an optional short code. A program stores a name and degree level. A course stores a name and an optional course code. A class code such as `cu111` or `st202` stays required. An academic year is a label such as `2026-2027`, and a semester is Fall, Spring, or Summer. Sources: [Faculties and Schools](https://ciu.edu.tr/en/about-us/faculties-and-schools), the [Computer Engineering department](https://eng.ciu.edu.tr/department/computer-engineering/), its [course list](https://bologna.ciu.edu.tr/en/programs/computer-engineering-undergraduate-17wetu0/courses), and the [academic calendar](https://ciu.edu.tr/en/study/academic-calendar).
 
 ```text
 University
@@ -87,7 +87,7 @@ Campus
     Classroom                a physical room
 ```
 
-A student's identity is a department, and a program when one is chosen. Enrollment in a class is separate: the class is the teaching group that meets in a classroom. Administrators create, update, and deactivate these records. Deactivation does not delete attendance. Lecturers can open their own sessions and read the timetable. They cannot delete a department or another faculty's records. That check is on the API, not only in the dashboard.
+A student's identity is a department, and a program when one is chosen. Enrollment in a class is separate: the class is the teaching group that meets in a classroom. Administrators create, update, delete, and deactivate these records. Delete removes a row that nothing else uses. If attendance, a verification session, or another kept record still points at it, delete returns HTTP 409 and leaves that history in place. Deactivate is separate and does not delete attendance. Lecturers can open their own sessions and read the timetable. They cannot delete a department or another faculty's records. That check is on the API, not only in the dashboard.
 
 ## Frontend
 

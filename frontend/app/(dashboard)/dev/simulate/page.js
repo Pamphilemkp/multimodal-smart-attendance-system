@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import WebcamCapture from "../../../../components/WebcamCapture";
 import { Banner, Button, Field, TextInput } from "../../../../components/ui";
 import { api } from "../../../../lib/api";
-import { formatShortCode } from "../../../../lib/codes.mjs";
 import { describeRequestError } from "../../../../lib/clientErrors.mjs";
 import { RESULT_HELP, badgeClass } from "../../../../lib/results";
 
@@ -122,7 +121,7 @@ export default function SimulatePage() {
             <option value="">Select</option>
             {devices.map((device) => (
               <option key={device.id} dir="ltr" value={device.device_id}>
-                {device.device_id} · {device.classroom_code ? formatShortCode(device.classroom_code) : "no classroom"}
+                {device.device_id} · {device.classroom_name || "no classroom"}
               </option>
             ))}
           </select>

@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
 from app.schemas.dto import StudentDetail, StudentIn, StudentOut, StudentPage, StudentUpdate
-from app.services import catalog
+from app.services import catalog, removal
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
@@ -48,6 +48,11 @@ def update_student(student_id: int, body: StudentUpdate, user: User = Depends(re
     return catalog.pack_student(db, catalog.update_student(db, student_id, body, user.id))
 
 
-@router.delete("/students/{student_id}", response_model=StudentOut)
+@router.delete("/students/{student_id}", status_code=204)
 def delete_student(student_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_student(db, student_id, user.id)
+
+
+@router.post("/students/{student_id}/deactivate", response_model=StudentOut)
+def deactivate_student(student_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.pack_student(db, catalog.deactivate_student(db, student_id, user.id))

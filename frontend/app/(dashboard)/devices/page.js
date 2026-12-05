@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, LtrText, Modal, ShortCode, TextInput } from "../../../components/ui";
-import { codeNameLabel } from "../../../lib/codes.mjs";
+import { Banner, Button, Empty, Field, LtrText, Modal, TextInput } from "../../../components/ui";
 
 const EMPTY = { device_id: "", name: "", classroom_id: "", device_type: "esp32_node", camera_capture_url: "" };
 
@@ -63,9 +62,21 @@ export default function DevicesPage() {
   }
 
   async function deactivate(id) {
+    if (!window.confirm("Deactivate this device? It can no longer authenticate. The record stays.")) return;
     try {
-      await api(`/api/v1/devices/${id}`, { method: "DELETE" });
+      await api(`/api/v1/devices/${id}/deactivate`, { method: "POST" });
       setNotice("Device deactivated. It can no longer authenticate.");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function remove(device) {
+    if (!window.confirm(`Delete ${device.name}? This removes the device when no scan or attendance still uses it. The stored API key is not shown.`)) return;
+    try {
+      await api(`/api/v1/devices/${device.id}`, { method: "DELETE" });
+      setNotice("Device deleted.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -87,7 +98,7 @@ export default function DevicesPage() {
           <Field label="Classroom">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{codeNameLabel(room.code, room.name)}</option>)}
+              {rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">
@@ -107,14 +118,15 @@ export default function DevicesPage() {
               {rows.items.map((device) => (
                 <tr key={device.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">{device.name}<div className="text-xs text-slate-500"><LtrText>{device.device_id}</LtrText></div></td>
-                  <td className="px-3 py-2">{device.classroom_code ? <ShortCode value={device.classroom_code} /> : "—"}</td>
+                  <td className="px-3 py-2">{device.classroom_name || "—"}</td>
                   <td className="max-w-xs truncate px-3 py-2">{device.camera_capture_url || "Not set"}</td>
                   <td className="px-3 py-2">{device.last_seen_at ? device.last_seen_at.replace("T", " ").slice(0, 19) : "Never"}</td>
                   <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
                     {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, classroom_id: device.classroom_id ? String(device.classroom_id) : "", camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
-                    {admin && device.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(device.id)}>Deactivate</button>}
+                    {admin && device.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(device.id)}>Deactivate</button>}
+                    {admin && <button type="button" className="text-rose-700" onClick={() => remove(device)}>Delete</button>}
                   </td>
                 </tr>
               ))}
@@ -166,7 +178,7 @@ export default function DevicesPage() {
           <Field label="Classroom">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.classroom_id} onChange={(event) => setEditing({ ...editing, classroom_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {rooms.map((room) => <option key={room.id} value={room.id}>{codeNameLabel(room.code, room.name)}</option>)}
+              {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">

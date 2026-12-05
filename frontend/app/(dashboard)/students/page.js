@@ -74,8 +74,19 @@ export default function StudentsPage() {
   async function deactivate(id) {
     if (!window.confirm("Deactivate this student? Past attendance stays. RFID scans will not match until the student is active again.")) return;
     try {
-      await api(`/api/v1/students/${id}`, { method: "DELETE" });
+      await api(`/api/v1/students/${id}/deactivate`, { method: "POST" });
       setNotice("Student deactivated.");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function remove(student) {
+    if (!window.confirm(`Delete ${student.first_name} ${student.last_name}? This removes the student when no card, enrollment, or attendance still uses the record.`)) return;
+    try {
+      await api(`/api/v1/students/${student.id}`, { method: "DELETE" });
+      setNotice("Student deleted.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -130,9 +141,13 @@ export default function StudentsPage() {
                   <td className="px-3 py-2" dir="ltr">{student.department_name || student.class_name || "—"}</td>
                   <td className="px-3 py-2" dir="ltr">{student.program_name || "—"}</td>
                   <td className="px-3 py-2">{student.is_active ? "Active" : "Inactive"}</td>
-                  <td className="px-3 py-2 text-right">
+                  <td className="px-3 py-2 text-right space-x-3">
+                    {admin && <Link className="text-teal-800" href={`/students/${student.id}`}>Edit</Link>}
                     {admin && student.is_active && (
-                      <button type="button" className="text-rose-700" onClick={() => deactivate(student.id)}>Deactivate</button>
+                      <button type="button" className="text-slate-600" onClick={() => deactivate(student.id)}>Deactivate</button>
+                    )}
+                    {admin && (
+                      <button type="button" className="text-rose-700" onClick={() => remove(student)}>Delete</button>
                     )}
                   </td>
                 </tr>

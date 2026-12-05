@@ -431,7 +431,7 @@ def test_inactive_device_is_unauthorized(client, admin):
     _room, device = _world(client)
     from tests.conftest import delete
 
-    assert delete(client, f"/api/v1/devices/{device['id']}").status_code == 200
+    assert delete(client, f"/api/v1/devices/{device['id']}").status_code == 204
     denied = _scan(client, device["api_key"], "AAAA1111", "evt-dead")
     assert denied.status_code == 401
 

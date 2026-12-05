@@ -54,9 +54,21 @@ export default function RfidPage() {
   }
 
   async function deactivate(id) {
+    if (!window.confirm("Deactivate this card? The UID stays on record so it cannot be issued twice until you edit it.")) return;
     try {
-      await api(`/api/v1/rfid-cards/${id}`, { method: "DELETE" });
+      await api(`/api/v1/rfid-cards/${id}/deactivate`, { method: "POST" });
       setNotice("Card deactivated.");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function remove(card) {
+    if (!window.confirm(`Delete card ${card.card_uid}? This removes the card when no verification session used it. Assignment history keeps the UID.`)) return;
+    try {
+      await api(`/api/v1/rfid-cards/${card.id}`, { method: "DELETE" });
+      setNotice("Card deleted.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -112,7 +124,8 @@ export default function RfidPage() {
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>
                     {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: card.id, student_id: String(card.student_id), is_active: card.is_active })}>Edit</button>}
-                    {admin && card.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(card.id)}>Deactivate</button>}
+                    {admin && card.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(card.id)}>Deactivate</button>}
+                    {admin && <button type="button" className="text-rose-700" onClick={() => remove(card)}>Delete</button>}
                   </td>
                 </tr>
               ))}

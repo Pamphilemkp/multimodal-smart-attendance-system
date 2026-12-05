@@ -5,7 +5,7 @@ from app.api.deps import require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
 from app.schemas.dto import PageMeta, UserCreate, UserOut, UserUpdate
-from app.services import catalog
+from app.services import catalog, removal
 from pydantic import BaseModel
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
@@ -36,6 +36,11 @@ def update_user(user_id: int, body: UserUpdate, user: User = Depends(require_adm
     return catalog.update_user(db, user_id, body, user)
 
 
-@router.delete("/users/{user_id}", response_model=UserOut)
+@router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_user(db, user_id, user)
+
+
+@router.post("/users/{user_id}/deactivate", response_model=UserOut)
+def deactivate_user(user_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_user(db, user_id, user)

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { api } from "../../../../lib/api";
 import { useSession } from "../../../../components/Session";
 import { Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
 
 export default function StudentDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const user = useSession();
   const admin = user.role === "administrator";
   const [student, setStudent] = useState(null);
@@ -154,8 +155,8 @@ export default function StudentDetailPage() {
             <Field label="First name"><TextInput value={identity.first_name} onChange={(event) => setIdentity({ ...identity, first_name: event.target.value })} required /></Field>
             <Field label="Last name"><TextInput value={identity.last_name} onChange={(event) => setIdentity({ ...identity, last_name: event.target.value })} required /></Field>
             <Field label="Department">
-              <SelectInput value={identity.department_id} onChange={(event) => setIdentity({ ...identity, department_id: event.target.value, program_id: "" })}>
-                <option value="">No department</option>
+              <SelectInput value={identity.department_id} onChange={(event) => setIdentity({ ...identity, department_id: event.target.value, program_id: "" })} required>
+                <option value="">Select a department</option>
                 {departments.filter((item) => item.is_active || String(item.id) === identity.department_id).map((item) => (
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
@@ -178,7 +179,8 @@ export default function StudentDetailPage() {
                   setError("");
                   try {
                     if (student.is_active) {
-                      await api(`/api/v1/students/${params.id}`, { method: "DELETE" });
+                      if (!window.confirm("Deactivate this student? Past attendance stays.")) return;
+                      await api(`/api/v1/students/${params.id}/deactivate`, { method: "POST" });
                       setNotice("Student deactivated. Past attendance stays.");
                     } else {
                       await api(`/api/v1/students/${params.id}`, { method: "PATCH", body: { is_active: true } });
@@ -191,6 +193,22 @@ export default function StudentDetailPage() {
                 }}
               >
                 {student.is_active ? "Deactivate" : "Reactivate"}
+              </Button>
+              <Button
+                type="button"
+                tone="danger"
+                onClick={async () => {
+                  if (!window.confirm("Delete this student? This removes the record when no card, enrollment, or attendance still uses it.")) return;
+                  setError("");
+                  try {
+                    await api(`/api/v1/students/${params.id}`, { method: "DELETE" });
+                    router.push("/students");
+                  } catch (err) {
+                    setError(err.message);
+                  }
+                }}
+              >
+                Delete
               </Button>
             </div>
           </form>

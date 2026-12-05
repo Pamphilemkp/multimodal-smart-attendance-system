@@ -45,7 +45,7 @@ def test_named_failure_and_success_outcomes(client, admin):
 
     assigned = _card(client, ada["id"], "AAAA1111")
     assert assigned.status_code == 201
-    assert delete(client, f"/api/v1/rfid-cards/{assigned.json()['id']}").status_code == 200
+    assert post(client, f"/api/v1/rfid-cards/{assigned.json()['id']}/deactivate").status_code == 200
     inactive = _scan(client, device["api_key"], "AAAA1111", "evt-inactive")
     _assert_failure(inactive, "STUDENT_NOT_FOUND")
     assert _card(client, ada["id"], "AAAA1111").status_code == 201

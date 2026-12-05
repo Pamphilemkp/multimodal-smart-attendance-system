@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
 from app.schemas.dto import DeviceCreated, DeviceEventOut, DeviceIn, DeviceOut, DevicePage, DeviceUpdate
-from app.services import catalog
+from app.services import catalog, removal
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
@@ -40,8 +40,13 @@ def update_device(device_pk: int, body: DeviceUpdate, user: User = Depends(requi
     return catalog.update_device(db, device_pk, body, user.id)
 
 
-@router.delete("/devices/{device_pk}", response_model=DeviceOut)
+@router.delete("/devices/{device_pk}", status_code=204)
 def delete_device(device_pk: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_device(db, device_pk, user.id)
+
+
+@router.post("/devices/{device_pk}/deactivate", response_model=DeviceOut)
+def deactivate_device(device_pk: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_device(db, device_pk, user.id)
 
 

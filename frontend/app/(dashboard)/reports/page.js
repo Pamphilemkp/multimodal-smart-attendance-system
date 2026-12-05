@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, downloadCsv } from "../../../lib/api";
-import { Banner, Button, CodeName, Empty, Field, ShortCode, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, TextInput } from "../../../components/ui";
 
 export default function ReportsPage() {
   const [date, setDate] = useState("");
@@ -70,7 +70,7 @@ export default function ReportsPage() {
             <tbody>
               {daily.classrooms.map((room) => (
                 <tr key={room.classroom_id} className="border-t border-slate-100">
-                  <td className="px-3 py-2" dir="ltr"><CodeName code={room.code} name={room.name} /></td>
+                  <td className="px-3 py-2" dir="ltr">{room.name}</td>
                   <td className="px-3 py-2">{room.verified}</td>
                   <td className="px-3 py-2">{room.manual}</td>
                 </tr>
@@ -89,7 +89,7 @@ export default function ReportsPage() {
           {history.items.length === 0 && <Empty>No attendance history.</Empty>}
           <ul className="space-y-1">
             {history.items.map((item) => (
-              <li key={item.id} dir="ltr">{item.attendance_date} {item.attendance_time_local} · <ShortCode value={item.classroom_code} /> · {item.verification_method}</li>
+              <li key={item.id} dir="ltr">{item.attendance_date} {item.attendance_time_local} · {item.classroom_name} · {item.verification_method}</li>
             ))}
           </ul>
         </div>

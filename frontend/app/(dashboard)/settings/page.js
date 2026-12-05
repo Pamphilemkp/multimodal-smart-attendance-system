@@ -182,7 +182,7 @@ export default function SettingsPage() {
                           if (!window.confirm(`Deactivate ${person.full_name}? They will not be able to sign in.`)) return;
                           setError("");
                           try {
-                            await api(`/api/v1/users/${person.id}`, { method: "DELETE" });
+                            await api(`/api/v1/users/${person.id}/deactivate`, { method: "POST" });
                             setNotice("Staff account deactivated.");
                             await loadStaff();
                           } catch (err) {
@@ -191,6 +191,25 @@ export default function SettingsPage() {
                         }}
                       >
                         Deactivate
+                      </button>
+                    )}
+                    {person.id !== user.id && (
+                      <button
+                        type="button"
+                        className="text-rose-700"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete ${person.full_name}? This removes the account when no class, timetable, or attendance still names them.`)) return;
+                          setError("");
+                          try {
+                            await api(`/api/v1/users/${person.id}`, { method: "DELETE" });
+                            setNotice("Staff account deleted.");
+                            await loadStaff();
+                          } catch (err) {
+                            setError(err.message);
+                          }
+                        }}
+                      >
+                        Delete
                       </button>
                     )}
                   </td>

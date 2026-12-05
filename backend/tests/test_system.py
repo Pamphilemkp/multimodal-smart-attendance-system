@@ -201,13 +201,15 @@ def test_rfid_assignment_and_lookup(client, admin):
     assert unknown.json()["result_code"] == "STUDENT_NOT_FOUND"
     assert unknown.json()["attendance_created"] is False
     assert attendance_count() == 0
-    inactive = delete(client, f"/api/v1/rfid-cards/{assigned.json()['id']}")
+    inactive = post(client, f"/api/v1/rfid-cards/{assigned.json()['id']}/deactivate")
+    assert inactive.status_code == 200, inactive.text
     assert inactive.json()["is_active"] is False
     scanned = _scan(client, device["api_key"], "A3B2914C", "evt-inactive-card")
     assert scanned.json()["result_code"] == "STUDENT_NOT_FOUND"
     reassigned = _card(client, ada["id"], "A3B2914C")
     assert reassigned.status_code == 201
-    delete(client, f"/api/v1/students/{ada['id']}")
+    deactivated_student = post(client, f"/api/v1/students/{ada['id']}/deactivate")
+    assert deactivated_student.status_code == 200, deactivated_student.text
     inactive_student = _scan(client, device["api_key"], "A3B2914C", "evt-inactive-student")
     assert inactive_student.json()["result_code"] == "STUDENT_NOT_FOUND"
     assert attendance_count() == 0

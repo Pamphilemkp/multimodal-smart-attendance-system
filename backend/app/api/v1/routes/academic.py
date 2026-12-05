@@ -32,7 +32,7 @@ from app.schemas.dto import (
     TimetableOut,
     TimetableUpdate,
 )
-from app.services import academic, sessions
+from app.services import academic, removal, sessions
 from app.services.runtime import get_runtime
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
@@ -69,8 +69,13 @@ def update_class(class_id: int, body: SchoolClassUpdate, user: User = Depends(re
     return academic.update_school_class(db, class_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/school-classes/{class_id}", response_model=SchoolClassOut)
+@router.delete("/school-classes/{class_id}", status_code=204)
 def delete_class(class_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_school_class(db, class_id, user.id)
+
+
+@router.post("/school-classes/{class_id}/deactivate", response_model=SchoolClassOut)
+def deactivate_class(class_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.deactivate_school_class(db, class_id, user.id)
 
 
@@ -99,7 +104,12 @@ def update_membership(assignment_id: int, body: StudentClassUpdate, user: User =
     return academic.update_student_class(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/student-class-assignments/{assignment_id}", response_model=StudentClassOut)
+@router.delete("/student-class-assignments/{assignment_id}", status_code=204)
+def delete_membership(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_membership(db, assignment_id, user.id)
+
+
+@router.post("/student-class-assignments/{assignment_id}/deactivate", response_model=StudentClassOut)
 def end_membership(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_student_class(db, assignment_id, user.id)
 
@@ -136,8 +146,13 @@ def update_course(course_id: int, body: CourseUpdate, user: User = Depends(requi
     return academic.update_course(db, course_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/courses/{course_id}", response_model=CourseOut)
+@router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_course(db, course_id, user.id)
+
+
+@router.post("/courses/{course_id}/deactivate", response_model=CourseOut)
+def deactivate_course(course_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.deactivate_course(db, course_id, user.id)
 
 
@@ -163,7 +178,12 @@ def update_enrollment(enrollment_id: int, body: EnrollmentUpdate, user: User = D
     return academic.update_enrollment(db, enrollment_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/enrollments/{enrollment_id}", response_model=EnrollmentOut)
+@router.delete("/enrollments/{enrollment_id}", status_code=204)
+def delete_enrollment(enrollment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_enrollment(db, enrollment_id, user.id)
+
+
+@router.post("/enrollments/{enrollment_id}/deactivate", response_model=EnrollmentOut)
 def end_enrollment(enrollment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_enrollment(db, enrollment_id, user.id)
 
@@ -194,7 +214,12 @@ def update_teacher_class(assignment_id: int, body: TeacherClassUpdate, user: Use
     return academic.update_teacher_class(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/teacher-class-assignments/{assignment_id}", response_model=TeacherClassOut)
+@router.delete("/teacher-class-assignments/{assignment_id}", status_code=204)
+def delete_teacher_class(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_teacher_class(db, assignment_id, user.id)
+
+
+@router.post("/teacher-class-assignments/{assignment_id}/deactivate", response_model=TeacherClassOut)
 def end_teacher_class(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_teacher_class(db, assignment_id, user.id)
 
@@ -222,7 +247,12 @@ def update_teacher_course(assignment_id: int, body: TeacherCourseUpdate, user: U
     return academic.update_teacher_course(db, assignment_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/teacher-course-assignments/{assignment_id}", response_model=TeacherCourseOut)
+@router.delete("/teacher-course-assignments/{assignment_id}", status_code=204)
+def delete_teacher_course(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_teacher_course(db, assignment_id, user.id)
+
+
+@router.post("/teacher-course-assignments/{assignment_id}/deactivate", response_model=TeacherCourseOut)
 def end_teacher_course(assignment_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.end_teacher_course(db, assignment_id, user.id)
 
@@ -252,8 +282,13 @@ def update_timetable(entry_id: int, body: TimetableUpdate, user: User = Depends(
     return academic.update_timetable(db, entry_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/timetable/{entry_id}", response_model=TimetableOut)
+@router.delete("/timetable/{entry_id}", status_code=204)
 def delete_timetable(entry_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_timetable(db, entry_id, user.id)
+
+
+@router.post("/timetable/{entry_id}/deactivate", response_model=TimetableOut)
+def deactivate_timetable(entry_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.deactivate_timetable(db, entry_id, user.id)
 
 

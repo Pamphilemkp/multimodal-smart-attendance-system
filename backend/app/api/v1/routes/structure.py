@@ -21,7 +21,7 @@ from app.schemas.dto import (
     SemesterOut,
     SemesterUpdate,
 )
-from app.services import structure
+from app.services import removal, structure
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
@@ -46,8 +46,13 @@ def update_unit(unit_id: int, body: AcademicUnitUpdate, user: User = Depends(req
     return structure.update_unit(db, unit_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/academic-units/{unit_id}", response_model=AcademicUnitOut)
+@router.delete("/academic-units/{unit_id}", status_code=204)
 def delete_unit(unit_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_unit(db, unit_id, user.id)
+
+
+@router.post("/academic-units/{unit_id}/deactivate", response_model=AcademicUnitOut)
+def deactivate_unit(unit_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return structure.deactivate_unit(db, unit_id, user.id)
 
 
@@ -76,8 +81,13 @@ def update_department(department_id: int, body: DepartmentUpdate, user: User = D
     return structure.update_department(db, department_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/departments/{department_id}", response_model=DepartmentOut)
+@router.delete("/departments/{department_id}", status_code=204)
 def delete_department(department_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_department(db, department_id, user.id)
+
+
+@router.post("/departments/{department_id}/deactivate", response_model=DepartmentOut)
+def deactivate_department(department_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return structure.deactivate_department(db, department_id, user.id)
 
 
@@ -106,8 +116,13 @@ def update_program(program_id: int, body: ProgramUpdate, user: User = Depends(re
     return structure.update_program(db, program_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/programs/{program_id}", response_model=ProgramOut)
+@router.delete("/programs/{program_id}", status_code=204)
 def delete_program(program_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_program(db, program_id, user.id)
+
+
+@router.post("/programs/{program_id}/deactivate", response_model=ProgramOut)
+def deactivate_program(program_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return structure.deactivate_program(db, program_id, user.id)
 
 
@@ -131,8 +146,13 @@ def update_year(year_id: int, body: AcademicYearUpdate, user: User = Depends(req
     return structure.update_year(db, year_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/academic-years/{year_id}", response_model=AcademicYearOut)
+@router.delete("/academic-years/{year_id}", status_code=204)
 def delete_year(year_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_year(db, year_id, user.id)
+
+
+@router.post("/academic-years/{year_id}/deactivate", response_model=AcademicYearOut)
+def deactivate_year(year_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return structure.deactivate_year(db, year_id, user.id)
 
 
@@ -161,6 +181,11 @@ def update_semester(semester_id: int, body: SemesterUpdate, user: User = Depends
     return structure.update_semester(db, semester_id, body.model_dump(exclude_unset=True), user.id)
 
 
-@router.delete("/semesters/{semester_id}", response_model=SemesterOut)
+@router.delete("/semesters/{semester_id}", status_code=204)
 def delete_semester(semester_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_semester(db, semester_id, user.id)
+
+
+@router.post("/semesters/{semester_id}/deactivate", response_model=SemesterOut)
+def deactivate_semester(semester_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return structure.deactivate_semester(db, semester_id, user.id)

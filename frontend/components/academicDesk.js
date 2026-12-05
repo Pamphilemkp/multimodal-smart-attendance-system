@@ -102,12 +102,29 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
     }
   }
 
-  async function deactivate(row) {
-    const label = row.code ? formatShortCode(row.code) : row.name;
-    if (!window.confirm(`Deactivate ${noun.toLowerCase()} ${label}? Past attendance stays.`)) return;
+  async function remove(row) {
+    const label = row.name || (row.code ? formatShortCode(row.code) : noun);
+    if (!window.confirm(`Delete ${noun.toLowerCase()} ${label}? This removes the record when nothing else uses it.`)) return;
     setError("");
     try {
       await api(`${path}/${row.id}`, { method: "DELETE" });
+      setNotice(`${noun} deleted.`);
+      if (editingId === row.id) {
+        setEditingId(null);
+        setForm(blank);
+      }
+      await onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function deactivate(row) {
+    const label = row.name || (row.code ? formatShortCode(row.code) : noun);
+    if (!window.confirm(`Deactivate ${noun.toLowerCase()} ${label}? The record stays, and past attendance stays.`)) return;
+    setError("");
+    try {
+      await api(`${path}/${row.id}/deactivate`, { method: "POST" });
       setNotice(`${noun} deactivated.`);
       if (editingId === row.id) {
         setEditingId(null);
@@ -184,7 +201,8 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
                   {columns.map((column) => <td key={column.header} className="px-3 py-2" dir="ltr">{column.render(row)}</td>)}
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <button type="button" className="text-teal-800" onClick={() => begin(row)}>Edit</button>
-                    {row.is_active ? <button type="button" className="ml-3 text-rose-700" onClick={() => deactivate(row)}>Deactivate</button> : null}
+                    {row.is_active ? <button type="button" className="ml-3 text-slate-600" onClick={() => deactivate(row)}>Deactivate</button> : null}
+                    <button type="button" className="ml-3 text-rose-700" onClick={() => remove(row)}>Delete</button>
                   </td>
                 </tr>
               ))}
@@ -198,6 +216,21 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
 
 function optionRows(rows, label) {
   return rows.filter((item) => item.is_active !== false).map((item) => [String(item.id), label(item)]);
+}
+
+function subjectLabel(item) {
+  if (!item) return "";
+  return item.code ? codeNameLabel(item.code, item.name) : item.name;
+}
+
+function classLabel(item) {
+  if (!item) return "";
+  return item.name ? codeNameLabel(item.code, item.name) : formatShortCode(item.code);
+}
+
+function roomLabel(item) {
+  if (!item) return "";
+  return item.name || "";
 }
 
 export function AcademicDesk() {
@@ -320,19 +353,19 @@ export function AcademicDesk() {
           title="Faculty or school"
           noun="Faculty or school"
           path="/api/v1/academic-units"
-          hint="CIU lists faculties, schools, vocational schools, and the Institute of Graduate Studies and Research as academic units."
+          hint="The public name is enough, for example Faculty of Engineering or School of Applied Sciences. A short code is optional and is not an official CIU code."
           empty="No faculties or schools yet."
           rows={data.units}
           blank={{ name: "", code: "", unit_kind: "faculty", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
+            { key: "code", label: "Code", optional: true },
             { key: "unit_kind", label: "Kind", type: "select", required: true, options: KINDS },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
+            { header: "Code", render: (row) => (row.code ? <ShortCode value={row.code} /> : "—") },
             { header: "Kind", render: (row) => labelOf(KINDS, row.unit_kind) },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
           ]}
@@ -344,26 +377,26 @@ export function AcademicDesk() {
           title="Department"
           noun="Department"
           path="/api/v1/departments"
-          hint="A department belongs to one faculty or school. Student registration uses this, not the class code."
+          hint="Name is required, for example Computer Engineering. A short code is optional. Leave it blank unless you use one internally."
           empty="No departments yet. Add a faculty or school first."
           rows={data.departments}
           blank={{ name: "", code: "", academic_unit_id: "", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
+            { key: "code", label: "Code", optional: true },
             {
               key: "academic_unit_id",
               label: "Faculty / School",
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.units, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.units, (item) => subjectLabel(item)),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
+            { header: "Code", render: (row) => (row.code ? <ShortCode value={row.code} /> : "—") },
             { header: "Faculty / School", render: (row) => data.units.find((item) => item.id === row.academic_unit_id)?.name || "—" },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
           ]}
@@ -375,26 +408,24 @@ export function AcademicDesk() {
           title="Program"
           noun="Program"
           path="/api/v1/programs"
-          hint="Associate, undergraduate, master's, doctoral, or certificate. A program belongs to one department."
+          hint="A program needs a name and a level: associate, undergraduate, master's, or doctoral. It does not have a separate code."
           empty="No programs yet. Add a department first."
           rows={data.programs}
-          blank={{ name: "", code: "", department_id: "", degree_level: "undergraduate", is_active: "true" }}
+          blank={{ name: "", department_id: "", degree_level: "undergraduate", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
             {
               key: "department_id",
               label: "Department",
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.departments, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.departments, (item) => subjectLabel(item)),
             },
-            { key: "degree_level", label: "Level", type: "select", optional: true, options: LEVELS.filter(([value]) => value) },
+            { key: "degree_level", label: "Level", type: "select", required: true, options: LEVELS.filter(([value]) => value) },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
             { header: "Department", render: (row) => data.departments.find((item) => item.id === row.department_id)?.name || "—" },
             { header: "Level", render: (row) => labelOf(LEVELS, row.degree_level || "") },
@@ -408,13 +439,13 @@ export function AcademicDesk() {
           title="Course"
           noun="Course"
           path="/api/v1/courses"
-          hint="A course is a subject taught in a semester, with its own course code."
+          hint="A course is a subject taught in a semester. The name is required. A course code, such as CMPE111 on CIU's Computer Engineering list, is optional."
           empty="No courses yet."
           rows={data.courses}
           blank={{ name: "", code: "", description: "", department_id: "", program_id: "", semester_id: "", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
+            { key: "code", label: "Code", optional: true },
             { key: "description", label: "Description", optional: true },
             {
               key: "department_id",
@@ -422,7 +453,7 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.departments, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.departments, (item) => subjectLabel(item)),
             },
             {
               key: "program_id",
@@ -432,7 +463,7 @@ export function AcademicDesk() {
               optional: true,
               optionsFor: (form) => optionRows(
                 data.programs.filter((item) => !form.department_id || String(item.department_id) === String(form.department_id)),
-                (item) => codeNameLabel(item.code, item.name),
+                (item) => subjectLabel(item),
               ),
             },
             {
@@ -441,13 +472,13 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.semesters, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.semesters, (item) => subjectLabel(item)),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
+            { header: "Code", render: (row) => (row.code ? <ShortCode value={row.code} /> : "—") },
             { header: "Department", render: (row) => data.departments.find((item) => item.id === row.department_id)?.name || "—" },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
           ]}
@@ -459,20 +490,20 @@ export function AcademicDesk() {
           title="Class"
           noun="Class"
           path="/api/v1/school-classes"
-          hint="Class means the teaching group. Codes look like cu111 or st202. Spaces are removed and the typed case is kept, so st 101 is stored as st101."
+          hint="Class means the teaching group. The class code, such as cu111 or st202, is required. Spaces are removed and the typed case is kept, so st 101 is stored as st101."
           empty="No classes yet."
           rows={data.classes}
           blank={{ name: "", code: "", program_id: "", is_active: "true" }}
           fields={[
+            { key: "code", label: "Class code", required: true },
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
             {
               key: "program_id",
               label: "Program",
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.programs, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.programs, (item) => subjectLabel(item)),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
@@ -490,19 +521,17 @@ export function AcademicDesk() {
           title="Academic year"
           noun="Academic year"
           path="/api/v1/academic-years"
-          hint="An academic year contains Fall, Spring, and, when used, Summer semesters."
+          hint="Use a label such as 2026-2027. There is no separate code."
           empty="No academic years yet."
           rows={data.years}
-          blank={{ name: "", code: "", starts_on: "", ends_on: "", is_active: "true" }}
+          blank={{ name: "", starts_on: "", ends_on: "", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
             { key: "starts_on", label: "Starts", type: "date", required: true },
             { key: "ends_on", label: "Ends", type: "date", required: true },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
             { header: "Dates", render: (row) => `${row.starts_on} – ${row.ends_on}` },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
@@ -515,28 +544,26 @@ export function AcademicDesk() {
           title="Semester"
           noun="Semester"
           path="/api/v1/semesters"
-          hint="CIU's calendar uses Fall, Spring, and Summer semesters."
+          hint="Fall, Spring, or Summer, as on the CIU academic calendar. There is no separate code."
           empty="No semesters yet. Add an academic year first."
           rows={data.semesters}
-          blank={{ name: "", code: "", academic_year_id: "", term: "fall", starts_on: "", ends_on: "", is_active: "true" }}
+          blank={{ name: "", academic_year_id: "", term: "fall", starts_on: "", ends_on: "", is_active: "true" }}
           fields={[
             { key: "name", label: "Name", required: true },
-            { key: "code", label: "Code", required: true },
             {
               key: "academic_year_id",
               label: "Academic year",
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.years, (item) => codeNameLabel(item.code, item.name)),
+              options: optionRows(data.years, (item) => subjectLabel(item)),
             },
-            { key: "term", label: "Term", type: "select", optional: true, options: TERMS.filter(([value]) => value) },
+            { key: "term", label: "Term", type: "select", required: true, options: TERMS.filter(([value]) => value) },
             { key: "starts_on", label: "Starts", type: "date", required: true },
             { key: "ends_on", label: "Ends", type: "date", required: true },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
           columns={[
-            { header: "Code", render: (row) => <ShortCode value={row.code} /> },
             { header: "Name", render: (row) => row.name },
             { header: "Term", render: (row) => labelOf(TERMS, row.term || "") },
             { header: "Dates", render: (row) => `${row.starts_on} – ${row.ends_on}` },
@@ -554,7 +581,7 @@ export function AcademicDesk() {
   );
 }
 
-function LinkTable({ columns, rows, empty, onEdit, onRemove }) {
+function LinkTable({ columns, rows, empty, onEdit, onRemove, noun }) {
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   return (
     <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
@@ -570,8 +597,17 @@ function LinkTable({ columns, rows, empty, onEdit, onRemove }) {
             <tr key={row.id} className="border-t border-slate-100">
               {columns.map((column) => <td key={column.header} className="px-3 py-2" dir="ltr">{column.render(row)}</td>)}
               <td className="px-3 py-2 text-right whitespace-nowrap">
-                {row.is_active ? <button type="button" className="text-teal-800" onClick={() => onEdit(row)}>Edit</button> : <span className="text-slate-400">Ended</span>}
-                {row.is_active ? <button type="button" className="ml-3 text-rose-700" onClick={() => onRemove(row)}>Remove</button> : null}
+                <button type="button" className="text-teal-800" onClick={() => onEdit(row)}>Edit</button>
+                <button
+                  type="button"
+                  className="ml-3 text-rose-700"
+                  onClick={() => {
+                    if (!window.confirm(`Delete this ${noun}? Attendance history stays. If the delete is blocked, the message explains why.`)) return;
+                    onRemove(row);
+                  }}
+                >
+                  Delete
+                </button>
               </td>
             </tr>
           ))}
@@ -626,7 +662,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Class">
           <SelectInput value={member.school_class_id} onChange={(event) => setMember({ ...member, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Student">
@@ -644,10 +680,11 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         rows={data.memberships}
         empty="No class memberships yet."
         onEdit={(row) => setMember({ id: row.id, school_class_id: String(row.school_class_id), student_id: String(row.student_id) })}
-        onRemove={(row) => save(`/api/v1/student-class-assignments/${row.id}`, "DELETE", undefined, "Class membership removed.")}
+        noun="class membership"
+        onRemove={(row) => save(`/api/v1/student-class-assignments/${row.id}`, "DELETE", undefined, "Class membership deleted.")}
         columns={[
           { header: "Student", render: (row) => personLabel(data.students, row.student_id) },
-          { header: "Class", render: (row) => <ShortCode value={data.classes.find((item) => item.id === row.school_class_id)?.code || ""} /> },
+          { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
           { header: "Status", render: (row) => (row.is_active ? "Active" : "Ended") },
         ]}
       />
@@ -675,13 +712,13 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Course">
           <SelectInput value={enrollment.course_id} onChange={(event) => setEnrollment({ ...enrollment, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Class">
           <SelectInput value={enrollment.school_class_id} onChange={(event) => setEnrollment({ ...enrollment, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Student">
@@ -699,11 +736,12 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         rows={data.enrollments}
         empty="No enrollments yet."
         onEdit={(row) => setEnrollment({ id: row.id, course_id: String(row.course_id), school_class_id: String(row.school_class_id), student_id: String(row.student_id) })}
-        onRemove={(row) => save(`/api/v1/enrollments/${row.id}`, "DELETE", undefined, "Enrollment removed.")}
+        noun="enrollment"
+        onRemove={(row) => save(`/api/v1/enrollments/${row.id}`, "DELETE", undefined, "Enrollment deleted.")}
         columns={[
           { header: "Student", render: (row) => personLabel(data.students, row.student_id) },
-          { header: "Course", render: (row) => <ShortCode value={data.courses.find((item) => item.id === row.course_id)?.code || ""} /> },
-          { header: "Class", render: (row) => <ShortCode value={data.classes.find((item) => item.id === row.school_class_id)?.code || ""} /> },
+          { header: "Course", render: (row) => subjectLabel(data.courses.find((item) => item.id === row.course_id)) },
+          { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
           { header: "Status", render: (row) => (row.is_active ? "Active" : "Ended") },
         ]}
       />
@@ -749,13 +787,13 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Class">
           <SelectInput value={teacher.school_class_id} onChange={(event) => setTeacher({ ...teacher, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Course">
           <SelectInput value={teacher.course_id} onChange={(event) => setTeacher({ ...teacher, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <div className="flex items-end"><Button type="submit">Assign lecturer</Button></div>
@@ -783,7 +821,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           </Field>
           <Field label="Class">
             <SelectInput value={classEdit.school_class_id} onChange={(event) => setClassEdit({ ...classEdit, school_class_id: event.target.value })} required>
-              {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+              {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <div className="flex items-end gap-2">
@@ -796,10 +834,11 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         rows={data.teacherClasses}
         empty="No lecturer class assignments yet."
         onEdit={(row) => setClassEdit({ id: row.id, user_id: String(row.user_id), school_class_id: String(row.school_class_id) })}
-        onRemove={(row) => save(`/api/v1/teacher-class-assignments/${row.id}`, "DELETE", undefined, "Class assignment removed.")}
+        noun="lecturer class assignment"
+        onRemove={(row) => save(`/api/v1/teacher-class-assignments/${row.id}`, "DELETE", undefined, "Class assignment deleted.")}
         columns={[
           { header: "Lecturer", render: (row) => teacherLabel(data.teachers, row.user_id) },
-          { header: "Class", render: (row) => <ShortCode value={data.classes.find((item) => item.id === row.school_class_id)?.code || ""} /> },
+          { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
         ]}
       />
 
@@ -829,12 +868,12 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           </Field>
           <Field label="Course">
             <SelectInput value={courseEdit.course_id} onChange={(event) => setCourseEdit({ ...courseEdit, course_id: event.target.value })} required>
-              {activeCourses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+              {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <Field label="Class">
             <SelectInput value={courseEdit.school_class_id} onChange={(event) => setCourseEdit({ ...courseEdit, school_class_id: event.target.value })} required>
-              {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+              {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <div className="flex items-end gap-2">
@@ -847,11 +886,12 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         rows={data.teacherCourses}
         empty="No lecturer course assignments yet."
         onEdit={(row) => setCourseEdit({ id: row.id, user_id: String(row.user_id), course_id: String(row.course_id), school_class_id: String(row.school_class_id) })}
-        onRemove={(row) => save(`/api/v1/teacher-course-assignments/${row.id}`, "DELETE", undefined, "Course assignment removed.")}
+        noun="lecturer course assignment"
+        onRemove={(row) => save(`/api/v1/teacher-course-assignments/${row.id}`, "DELETE", undefined, "Course assignment deleted.")}
         columns={[
           { header: "Lecturer", render: (row) => teacherLabel(data.teachers, row.user_id) },
-          { header: "Course", render: (row) => <ShortCode value={data.courses.find((item) => item.id === row.course_id)?.code || ""} /> },
-          { header: "Class", render: (row) => <ShortCode value={data.classes.find((item) => item.id === row.school_class_id)?.code || ""} /> },
+          { header: "Course", render: (row) => subjectLabel(data.courses.find((item) => item.id === row.course_id)) },
+          { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
         ]}
       />
     </div>
@@ -914,13 +954,13 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Course">
           <SelectInput value={form.course_id} onChange={(event) => setForm({ ...form, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Class">
           <SelectInput value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{formatShortCode(item.code)}</option>)}
+            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Lecturer">
@@ -932,7 +972,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Classroom">
           <SelectInput value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })} required>
             <option value="">Select</option>
-            {rooms.map((item) => <option key={item.id} value={item.id}>{codeNameLabel(item.code, item.name)}</option>)}
+            {rooms.map((item) => <option key={item.id} value={item.id}>{roomLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Day">
@@ -967,9 +1007,9 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
               {data.timetable.map((item) => (
                 <tr key={item.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">{DAYS[item.day_of_week]} {String(item.start_time).slice(0, 5)}–{String(item.end_time).slice(0, 5)}</td>
-                  <td className="px-3 py-2"><ShortCode value={data.courses.find((row) => row.id === item.course_id)?.code || ""} /></td>
-                  <td className="px-3 py-2"><ShortCode value={data.classes.find((row) => row.id === item.school_class_id)?.code || ""} /></td>
-                  <td className="px-3 py-2"><ShortCode value={data.rooms.find((row) => row.id === item.classroom_id)?.code || ""} /></td>
+                  <td className="px-3 py-2">{subjectLabel(data.courses.find((row) => row.id === item.course_id))}</td>
+                  <td className="px-3 py-2">{classLabel(data.classes.find((row) => row.id === item.school_class_id))}</td>
+                  <td className="px-3 py-2">{roomLabel(data.rooms.find((row) => row.id === item.classroom_id))}</td>
                   <td className="px-3 py-2">{teacherLabel(data.teachers, item.teacher_user_id)}</td>
                   <td className="px-3 py-2">{item.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -989,25 +1029,24 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
                     >
                       Edit
                     </button>
-                    {item.is_active ? (
-                      <button
-                        type="button"
-                        className="ml-3 text-rose-700"
-                        onClick={async () => {
-                          if (!window.confirm("Remove this timetable entry? Past attendance stays.")) return;
-                          setError("");
-                          try {
-                            await api(`/api/v1/timetable/${item.id}`, { method: "DELETE" });
-                            setNotice("Timetable entry removed.");
-                            await onChanged();
-                          } catch (err) {
-                            setError(err.message);
-                          }
-                        }}
-                      >
-                        Remove
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      className="ml-3 text-rose-700"
+                      onClick={async () => {
+                        if (!window.confirm("Delete this timetable entry? Attendance history stays. If a session still uses it, the delete is refused.")) return;
+                        setError("");
+                        try {
+                          await api(`/api/v1/timetable/${item.id}`, { method: "DELETE" });
+                          setNotice("Timetable entry deleted.");
+                          if (form.id === item.id) setForm(blank);
+                          await onChanged();
+                        } catch (err) {
+                          setError(err.message);
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               ))}

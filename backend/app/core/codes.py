@@ -25,3 +25,9 @@ def require_short_code(value: str | None) -> str:
     if not cleaned:
         raise AppError("Code is required", 422)
     return cleaned
+
+
+def optional_short_code(value: str | None) -> str | None:
+    """Blank means no code. Stored NULL so several rows may omit it."""
+    cleaned = normalize_short_code(value)
+    return cleaned or None

@@ -145,7 +145,7 @@ export default function TeachingPage() {
             {board.open_sessions.map((session) => (
               <li key={session.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span dir="ltr">
-                  {session.course_name} · <ShortCode value={session.school_class_code} /> · <ShortCode value={session.classroom_code} /> · {session.present_count} present
+                  {session.course_name} · <ShortCode value={session.school_class_code} /> · {session.classroom_name} · {session.present_count} present
                 </span>
                 <Button type="button" tone="quiet" onClick={() => setSelected(session)}>
                   Monitor
@@ -164,7 +164,7 @@ export default function TeachingPage() {
               <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
                 <div>
                   <p className="font-medium">{entry.start_time}–{entry.end_time} · {entry.course_name}</p>
-                  <p className="text-slate-500" dir="ltr">{entry.school_class_name} · <ShortCode value={entry.classroom_code} /> · {entry.teacher_name}</p>
+                  <p className="text-slate-500" dir="ltr">{entry.school_class_name} · {entry.classroom_name} · {entry.teacher_name}</p>
                 </div>
                 <Button type="button" onClick={() => start(entry)}>Start attendance</Button>
               </li>
@@ -182,7 +182,7 @@ export default function TeachingPage() {
                 {day.entries.length === 0 && <p className="mt-1 text-slate-500">No lessons</p>}
                 {day.entries.map((entry) => (
                   <p key={entry.id} className="mt-1 text-slate-700" dir="ltr">
-                    {entry.start_time} <ShortCode value={entry.course_code} /> · <ShortCode value={entry.school_class_code} /> · <ShortCode value={entry.classroom_code} />
+                    {entry.start_time} {entry.course_name || entry.course_code} · <ShortCode value={entry.school_class_code} /> · {entry.classroom_name}
                   </p>
                 ))}
               </div>
@@ -208,7 +208,7 @@ export default function TeachingPage() {
           <Field label="Classroom">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.classroom_id} onChange={(event) => setManual({ ...manual, classroom_id: event.target.value })} required>
               <option value="">Select</option>
-              {catalog.rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{codeNameLabel(room.code, room.name)}</option>)}
+              {catalog.rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
             </select>
           </Field>
           <Field label="Reason">

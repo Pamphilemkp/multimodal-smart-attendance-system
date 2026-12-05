@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.codes import require_short_code
+from app.core.codes import optional_short_code, require_short_code
 from app.core.errors import AppError
 from app.core.timeutil import utcnow, weekday_name
 from app.models import (
@@ -62,7 +62,9 @@ def update_school_class(db: Session, class_id: int, changes: dict, actor_id: int
     row = db.get(SchoolClass, class_id)
     if row is None:
         raise AppError("Class not found", 404)
-    if "code" in changes and changes["code"]:
+    if "code" in changes:
+        if not changes["code"]:
+            raise AppError("Class code is required", 422)
         changes["code"] = _code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
@@ -107,7 +109,7 @@ def list_school_classes(db: Session, q: str | None, is_active: bool | None, page
 
 def create_course(
     db: Session,
-    code: str,
+    code: str | None,
     name: str,
     description: str | None,
     actor_id: int,
@@ -117,7 +119,7 @@ def create_course(
 ) -> Course:
     _course_links(db, department_id, program_id, semester_id)
     row = Course(
-        code=_code(code),
+        code=optional_short_code(code),
         name=name.strip(),
         description=(description or "").strip() or None,
         department_id=department_id,
@@ -143,8 +145,8 @@ def update_course(db: Session, course_id: int, changes: dict, actor_id: int) -> 
     row = db.get(Course, course_id)
     if row is None:
         raise AppError("Course not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = _code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     if "description" in changes:
@@ -187,7 +189,7 @@ def list_courses(db: Session, q: str | None, is_active: bool | None, page: int, 
     if q:
         like = f"%{q.strip().lower()}%"
         stmt = stmt.where(or_(Course.code.ilike(like), Course.name.ilike(like)))
-    stmt = stmt.order_by(Course.code)
+    stmt = stmt.order_by(Course.name, Course.code)
     return paginate(db, stmt, page, page_size)
 
 

@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
 from app.schemas.dto import BuildingIn, BuildingOut, BuildingUpdate, ClassroomIn, ClassroomOut, ClassroomPage, ClassroomUpdate
-from app.services import catalog
+from app.services import catalog, removal
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
@@ -25,8 +25,13 @@ def update_building(building_id: int, body: BuildingUpdate, user: User = Depends
     return catalog.update_building(db, building_id, body, user.id)
 
 
-@router.delete("/buildings/{building_id}", response_model=BuildingOut)
+@router.delete("/buildings/{building_id}", status_code=204)
 def delete_building(building_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_building(db, building_id, user.id)
+
+
+@router.post("/buildings/{building_id}/deactivate", response_model=BuildingOut)
+def deactivate_building(building_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_building(db, building_id, user.id)
 
 
@@ -60,6 +65,11 @@ def update_classroom(classroom_id: int, body: ClassroomUpdate, user: User = Depe
     return catalog.update_classroom(db, classroom_id, body, user.id)
 
 
-@router.delete("/classrooms/{classroom_id}", response_model=ClassroomOut)
+@router.delete("/classrooms/{classroom_id}", status_code=204)
 def delete_classroom(classroom_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_classroom(db, classroom_id, user.id)
+
+
+@router.post("/classrooms/{classroom_id}/deactivate", response_model=ClassroomOut)
+def deactivate_classroom(classroom_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_classroom(db, classroom_id, user.id)

@@ -16,6 +16,21 @@ def _compact_code(value: str) -> str:
     return cleaned
 
 
+def _blank_to_none(value):
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def _optional_code(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = normalize_short_code(value)
+    return cleaned or None
+
+
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -172,40 +187,48 @@ class StudentPage(PageMeta):
 class BuildingIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
-    code: str = Field(min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
 
-    @field_validator("name", "code")
+    @field_validator("name")
     @classmethod
-    def strip_text(cls, value: str) -> str:
+    def strip_name(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
-            raise ValueError("Value is required")
+            raise ValueError("Name is required")
         return cleaned
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def blank_code(cls, value):
+        return _blank_to_none(value)
 
     @field_validator("code")
     @classmethod
-    def compact_code(cls, value: str) -> str:
-        return _compact_code(value)
+    def compact_code(cls, value: str | None) -> str | None:
+        return _optional_code(value)
 
 
 class BuildingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    code: str | None = Field(default=None, min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     is_active: bool | None = None
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def blank_code(cls, value):
+        return _blank_to_none(value)
 
     @field_validator("code")
     @classmethod
     def compact_code(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return _compact_code(value)
+        return _optional_code(value)
 
 
 class BuildingOut(ORMModel):
     id: int
     name: str
-    code: str
+    code: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -214,45 +237,53 @@ class BuildingOut(ORMModel):
 class ClassroomIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
-    code: str = Field(min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     location: str | None = Field(default=None, max_length=300)
     building_id: int | None = None
 
-    @field_validator("name", "code")
+    @field_validator("name")
     @classmethod
-    def strip_text(cls, value: str) -> str:
+    def strip_name(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
-            raise ValueError("Value is required")
+            raise ValueError("Name is required")
         return cleaned
+
+    @field_validator("code", "location", mode="before")
+    @classmethod
+    def blank_optional(cls, value):
+        return _blank_to_none(value)
 
     @field_validator("code")
     @classmethod
-    def compact_code(cls, value: str) -> str:
-        return _compact_code(value)
+    def compact_code(cls, value: str | None) -> str | None:
+        return _optional_code(value)
 
 
 class ClassroomUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    code: str | None = Field(default=None, min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     location: str | None = Field(default=None, max_length=300)
     building_id: int | None = None
     is_active: bool | None = None
 
+    @field_validator("code", "location", mode="before")
+    @classmethod
+    def blank_optional(cls, value):
+        return _blank_to_none(value)
+
     @field_validator("code")
     @classmethod
     def compact_code(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return _compact_code(value)
+        return _optional_code(value)
 
 
 class ClassroomOut(ORMModel):
     id: int
     building_id: int | None = None
     name: str
-    code: str
+    code: str | None = None
     location: str | None
     is_active: bool
     created_at: datetime
@@ -447,7 +478,7 @@ class AttendanceOut(BaseModel):
     student_name: str
     class_name: str
     classroom_id: int
-    classroom_code: str
+    classroom_code: str | None = None
     classroom_name: str
     device_id: str | None
     device_name: str | None
@@ -572,7 +603,7 @@ class DashboardOut(BaseModel):
 class NamedCodeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
-    code: str = Field(min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
 
     @field_validator("name")
     @classmethod
@@ -582,24 +613,32 @@ class NamedCodeIn(BaseModel):
             raise ValueError("Name is required")
         return cleaned
 
+    @field_validator("code", mode="before")
+    @classmethod
+    def blank_code(cls, value):
+        return _blank_to_none(value)
+
     @field_validator("code")
     @classmethod
-    def compact_code(cls, value: str) -> str:
-        return _compact_code(value)
+    def compact_code(cls, value: str | None) -> str | None:
+        return _optional_code(value)
 
 
 class NamedCodeUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    code: str | None = Field(default=None, min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     is_active: bool | None = None
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def blank_code(cls, value):
+        return _blank_to_none(value)
 
     @field_validator("code")
     @classmethod
     def compact_code(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return _compact_code(value)
+        return _optional_code(value)
 
 
 class AcademicUnitIn(NamedCodeIn):
@@ -613,7 +652,7 @@ class AcademicUnitUpdate(NamedCodeUpdate):
 class AcademicUnitOut(ORMModel):
     id: int
     name: str
-    code: str
+    code: str | None = None
     unit_kind: str | None = None
     is_active: bool
     created_at: datetime
@@ -632,7 +671,7 @@ class DepartmentOut(ORMModel):
     id: int
     academic_unit_id: int
     name: str
-    code: str
+    code: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -640,7 +679,7 @@ class DepartmentOut(ORMModel):
 
 class ProgramIn(NamedCodeIn):
     department_id: int
-    degree_level: str | None = Field(default=None, max_length=32)
+    degree_level: str = Field(min_length=1, max_length=32)
 
 
 class ProgramUpdate(NamedCodeUpdate):
@@ -652,7 +691,7 @@ class ProgramOut(ORMModel):
     id: int
     department_id: int
     name: str
-    code: str
+    code: str | None = None
     degree_level: str | None = None
     is_active: bool
     created_at: datetime
@@ -672,7 +711,7 @@ class AcademicYearUpdate(NamedCodeUpdate):
 class AcademicYearOut(ORMModel):
     id: int
     name: str
-    code: str
+    code: str | None = None
     starts_on: date
     ends_on: date
     is_active: bool
@@ -684,7 +723,7 @@ class SemesterIn(NamedCodeIn):
     academic_year_id: int
     starts_on: date
     ends_on: date
-    term: str | None = Field(default=None, max_length=32)
+    term: str = Field(min_length=1, max_length=32)
 
 
 class SemesterUpdate(NamedCodeUpdate):
@@ -698,7 +737,7 @@ class SemesterOut(ORMModel):
     id: int
     academic_year_id: int
     name: str
-    code: str
+    code: str | None = None
     term: str | None = None
     starts_on: date
     ends_on: date
@@ -746,22 +785,35 @@ class SchoolClassOut(ORMModel):
 
 class CourseIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    code: str = Field(min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     department_id: int | None = None
     program_id: int | None = None
     semester_id: int | None = None
 
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Name is required")
+        return cleaned
+
+    @field_validator("code", "description", mode="before")
+    @classmethod
+    def blank_optional(cls, value):
+        return _blank_to_none(value)
+
     @field_validator("code")
     @classmethod
-    def compact_code(cls, value: str) -> str:
-        return _compact_code(value)
+    def compact_code(cls, value: str | None) -> str | None:
+        return _optional_code(value)
 
 
 class CourseUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    code: str | None = Field(default=None, min_length=1, max_length=64)
+    code: str | None = Field(default=None, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     department_id: int | None = None
@@ -769,17 +821,20 @@ class CourseUpdate(BaseModel):
     semester_id: int | None = None
     is_active: bool | None = None
 
+    @field_validator("code", "description", mode="before")
+    @classmethod
+    def blank_optional(cls, value):
+        return _blank_to_none(value)
+
     @field_validator("code")
     @classmethod
     def compact_code(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return _compact_code(value)
+        return _optional_code(value)
 
 
 class CourseOut(ORMModel):
     id: int
-    code: str
+    code: str | None = None
     name: str
     description: str | None
     department_id: int | None = None
@@ -943,7 +998,7 @@ class CancelSessionIn(BaseModel):
 class AttendanceSessionOut(BaseModel):
     id: int
     course_id: int
-    course_code: str
+    course_code: str | None = None
     course_name: str
     school_class_id: int
     school_class_code: str
@@ -951,7 +1006,7 @@ class AttendanceSessionOut(BaseModel):
     teacher_user_id: int | None
     teacher_name: str | None
     classroom_id: int
-    classroom_code: str
+    classroom_code: str | None = None
     classroom_name: str
     timetable_entry_id: int | None
     session_date: date

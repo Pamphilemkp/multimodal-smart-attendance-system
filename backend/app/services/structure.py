@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.codes import require_short_code
+from app.core.codes import optional_short_code
 from app.core.errors import AppError
 from app.core.timeutil import utcnow
 from app.models import AcademicUnit, AcademicYear, Department, Program, Semester
@@ -59,10 +59,10 @@ def _touch(row) -> None:
     row.updated_at = utcnow()
 
 
-def create_unit(db: Session, name: str, code: str, unit_kind: str | None, actor_id: int) -> AcademicUnit:
+def create_unit(db: Session, name: str, code: str | None, unit_kind: str | None, actor_id: int) -> AcademicUnit:
     row = AcademicUnit(
         name=name.strip(),
-        code=require_short_code(code),
+        code=optional_short_code(code),
         unit_kind=_choice(unit_kind, UNIT_KINDS, "Kind must be faculty, school, institute, or vocational_school"),
         is_active=True,
         created_at=utcnow(),
@@ -80,8 +80,8 @@ def update_unit(db: Session, unit_id: int, changes: dict, actor_id: int) -> Acad
     row = db.get(AcademicUnit, unit_id)
     if row is None:
         raise AppError("Faculty or school not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = require_short_code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     if "unit_kind" in changes:
@@ -119,15 +119,15 @@ def list_units(db: Session, is_active: bool | None = None) -> list[AcademicUnit]
     stmt = select(AcademicUnit)
     if is_active is not None:
         stmt = stmt.where(AcademicUnit.is_active.is_(is_active))
-    return list(db.scalars(stmt.order_by(AcademicUnit.code)).all())
+    return list(db.scalars(stmt.order_by(AcademicUnit.name, AcademicUnit.id)).all())
 
 
-def create_department(db: Session, academic_unit_id: int, name: str, code: str, actor_id: int) -> Department:
+def create_department(db: Session, academic_unit_id: int, name: str, code: str | None, actor_id: int) -> Department:
     require_active(db, AcademicUnit, academic_unit_id, "Faculty or school")
     row = Department(
         academic_unit_id=academic_unit_id,
         name=name.strip(),
-        code=require_short_code(code),
+        code=optional_short_code(code),
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -144,8 +144,8 @@ def update_department(db: Session, department_id: int, changes: dict, actor_id: 
     row = db.get(Department, department_id)
     if row is None:
         raise AppError("Department not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = require_short_code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     if "academic_unit_id" in changes:
@@ -187,20 +187,23 @@ def list_departments(db: Session, academic_unit_id: int | None = None, is_active
         stmt = stmt.where(Department.academic_unit_id == academic_unit_id)
     if is_active is not None:
         stmt = stmt.where(Department.is_active.is_(is_active))
-    return list(db.scalars(stmt.order_by(Department.code)).all())
+    return list(db.scalars(stmt.order_by(Department.name, Department.id)).all())
 
 
-def create_program(db: Session, department_id: int, name: str, code: str, degree_level: str | None, actor_id: int) -> Program:
+def create_program(db: Session, department_id: int, name: str, code: str | None, degree_level: str | None, actor_id: int) -> Program:
     require_active(db, Department, department_id, "Department")
+    level = _choice(
+        degree_level,
+        DEGREE_LEVELS,
+        "Program level must be associate, undergraduate, master, doctoral, or certificate",
+    )
+    if level is None:
+        raise AppError("Program level is required", 422)
     row = Program(
         department_id=department_id,
         name=name.strip(),
-        code=require_short_code(code),
-        degree_level=_choice(
-            degree_level,
-            DEGREE_LEVELS,
-            "Program level must be associate, undergraduate, master, doctoral, or certificate",
-        ),
+        code=optional_short_code(code),
+        degree_level=level,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -217,8 +220,8 @@ def update_program(db: Session, program_id: int, changes: dict, actor_id: int) -
     row = db.get(Program, program_id)
     if row is None:
         raise AppError("Program not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = require_short_code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     if "department_id" in changes:
@@ -266,14 +269,14 @@ def list_programs(db: Session, department_id: int | None = None, is_active: bool
         stmt = stmt.where(Program.department_id == department_id)
     if is_active is not None:
         stmt = stmt.where(Program.is_active.is_(is_active))
-    return list(db.scalars(stmt.order_by(Program.code)).all())
+    return list(db.scalars(stmt.order_by(Program.name, Program.id)).all())
 
 
-def create_year(db: Session, name: str, code: str, starts_on, ends_on, actor_id: int) -> AcademicYear:
+def create_year(db: Session, name: str, code: str | None, starts_on, ends_on, actor_id: int) -> AcademicYear:
     _dates(starts_on, ends_on)
     row = AcademicYear(
         name=name.strip(),
-        code=require_short_code(code),
+        code=optional_short_code(code),
         starts_on=starts_on,
         ends_on=ends_on,
         is_active=True,
@@ -292,8 +295,8 @@ def update_year(db: Session, year_id: int, changes: dict, actor_id: int) -> Acad
     row = db.get(AcademicYear, year_id)
     if row is None:
         raise AppError("Academic year not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = require_short_code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     starts_on = changes.get("starts_on", row.starts_on)
@@ -332,19 +335,22 @@ def list_years(db: Session, is_active: bool | None = None) -> list[AcademicYear]
     stmt = select(AcademicYear)
     if is_active is not None:
         stmt = stmt.where(AcademicYear.is_active.is_(is_active))
-    return list(db.scalars(stmt.order_by(AcademicYear.starts_on.desc(), AcademicYear.code)).all())
+    return list(db.scalars(stmt.order_by(AcademicYear.starts_on.desc(), AcademicYear.name)).all())
 
 
-def create_semester(db: Session, academic_year_id: int, name: str, code: str, starts_on, ends_on, term: str | None, actor_id: int) -> Semester:
+def create_semester(db: Session, academic_year_id: int, name: str, code: str | None, starts_on, ends_on, term: str | None, actor_id: int) -> Semester:
     require_active(db, AcademicYear, academic_year_id, "Academic year")
     _dates(starts_on, ends_on)
+    chosen = _choice(term, TERMS, "Term must be fall, spring, or summer")
+    if chosen is None:
+        raise AppError("Term must be fall, spring, or summer", 422)
     row = Semester(
         academic_year_id=academic_year_id,
         name=name.strip(),
-        code=require_short_code(code),
+        code=optional_short_code(code),
         starts_on=starts_on,
         ends_on=ends_on,
-        term=_choice(term, TERMS, "Term must be fall, spring, or summer"),
+        term=chosen,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -361,8 +367,8 @@ def update_semester(db: Session, semester_id: int, changes: dict, actor_id: int)
     row = db.get(Semester, semester_id)
     if row is None:
         raise AppError("Semester not found", 404)
-    if "code" in changes and changes["code"]:
-        changes["code"] = require_short_code(changes["code"])
+    if "code" in changes:
+        changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
     if "academic_year_id" in changes:
@@ -409,4 +415,4 @@ def list_semesters(db: Session, academic_year_id: int | None = None, is_active: 
         stmt = stmt.where(Semester.academic_year_id == academic_year_id)
     if is_active is not None:
         stmt = stmt.where(Semester.is_active.is_(is_active))
-    return list(db.scalars(stmt.order_by(Semester.starts_on, Semester.code)).all())
+    return list(db.scalars(stmt.order_by(Semester.starts_on, Semester.name)).all())

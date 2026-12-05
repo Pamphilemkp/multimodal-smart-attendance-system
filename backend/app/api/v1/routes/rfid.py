@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, require_admin, require_csrf
 from app.db.session import get_db
 from app.models import User
 from app.schemas.dto import RFIDIn, RFIDOut, RFIDPage, RFIDUpdate, RfidEventOut
-from app.services import catalog
+from app.services import catalog, removal
 
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
@@ -39,6 +39,11 @@ def history(card_id: int, _: User = Depends(get_current_user), db: Session = Dep
     return catalog.card_history(db, card_id)
 
 
-@router.delete("/rfid-cards/{card_id}", response_model=RFIDOut)
+@router.delete("/rfid-cards/{card_id}", status_code=204)
 def delete_card(card_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    removal.remove_card(db, card_id, user.id)
+
+
+@router.post("/rfid-cards/{card_id}/deactivate", response_model=RFIDOut)
+def deactivate_card(card_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.deactivate_card(db, card_id, user.id)
