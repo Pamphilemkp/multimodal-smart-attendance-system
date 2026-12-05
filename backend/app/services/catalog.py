@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.codes import require_short_code
 from app.core.errors import AppError
 from app.core.security import generate_device_api_key, hash_device_key, hash_password
 from app.core.timeutil import as_utc, utcnow
@@ -140,7 +141,7 @@ def _require_building(db: Session, building_id: int | None) -> None:
 def create_building(db: Session, data, actor_id: int) -> Building:
     row = Building(
         name=data.name.strip(),
-        code=data.code.strip().upper(),
+        code=require_short_code(data.code),
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -165,7 +166,7 @@ def create_classroom(db: Session, data, actor_id: int) -> Classroom:
     _require_building(db, data.building_id)
     room = Classroom(
         name=data.name.strip(),
-        code=data.code.strip().upper(),
+        code=require_short_code(data.code),
         location=(data.location or "").strip() or None,
         building_id=data.building_id,
         is_active=True,
@@ -189,8 +190,8 @@ def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Cla
     if room is None:
         raise AppError("Classroom not found", 404)
     changes = data.model_dump(exclude_unset=True)
-    if "code" in changes and changes["code"]:
-        changes["code"] = changes["code"].strip().upper()
+    if "code" in changes and changes["code"] is not None:
+        changes["code"] = require_short_code(changes["code"])
     if "location" in changes:
         changes["location"] = (changes["location"] or "").strip() or None
     if "building_id" in changes:

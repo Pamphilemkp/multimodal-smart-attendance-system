@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.codes import require_short_code
 from app.core.errors import AppError
 from app.core.timeutil import utcnow, weekday_name
 from app.models import (
@@ -27,10 +28,7 @@ from app.services.listing import paginate
 
 
 def _code(value: str) -> str:
-    cleaned = value.strip().upper()
-    if not cleaned:
-        raise AppError("Code is required", 422)
-    return cleaned
+    return require_short_code(value)
 
 
 def create_school_class(db: Session, name: str, code: str, actor_id: int) -> SchoolClass:

@@ -35,7 +35,11 @@ export default function ActivityRow({ item, timeZone = "Asia/Nicosia" }) {
         ) : (
           <p className="mt-0.5 text-slate-500">Time unavailable</p>
         )}
-        {description ? <p className="mt-1 break-words text-slate-600">{description}</p> : null}
+        {description ? (
+          <p className="mt-1 break-words text-slate-600" dir="ltr" style={{ unicodeBidi: "isolate" }}>
+            {description}
+          </p>
+        ) : null}
       </div>
     </li>
   );

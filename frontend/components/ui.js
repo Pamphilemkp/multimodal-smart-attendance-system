@@ -1,5 +1,44 @@
 "use client";
 
+import { formatShortCode } from "../lib/codes.mjs";
+
+const codeStyle = { unicodeBidi: "isolate" };
+
+export function ShortCode({ value }) {
+  const text = formatShortCode(value);
+  if (!text) return null;
+  return (
+    <span className="code-text" dir="ltr" style={codeStyle}>
+      {text}
+    </span>
+  );
+}
+
+export function CodeName({ code, name }) {
+  const short = formatShortCode(code);
+  const title = name == null ? "" : String(name);
+  if (!short) return title;
+  if (!title) return <ShortCode value={short} />;
+  return (
+    <>
+      <span className="code-text" dir="ltr" style={codeStyle}>
+        {short}
+      </span>
+      {" · "}
+      {title}
+    </>
+  );
+}
+
+export function LtrText({ children }) {
+  if (children == null || children === "") return null;
+  return (
+    <span dir="ltr" style={codeStyle}>
+      {children}
+    </span>
+  );
+}
+
 export function Banner({ kind = "error", children }) {
   const styles = {
     error: "border-rose-200 bg-rose-50 text-rose-900",
@@ -36,20 +75,24 @@ export function Field({ label, children }) {
   );
 }
 
-export function TextInput(props) {
+export function TextInput({ className = "", style, dir = "ltr", ...props }) {
   return (
     <input
       {...props}
-      className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-teal-700 focus:ring-2 ${props.className || ""}`}
+      dir={dir}
+      style={{ unicodeBidi: "isolate", ...style }}
+      className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-teal-700 focus:ring-2 ${className}`}
     />
   );
 }
 
-export function SelectInput(props) {
+export function SelectInput({ className = "", style, dir = "ltr", ...props }) {
   return (
     <select
       {...props}
-      className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-teal-700 focus:ring-2 ${props.className || ""}`}
+      dir={dir}
+      style={{ unicodeBidi: "isolate", ...style }}
+      className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-teal-700 focus:ring-2 ${className}`}
     />
   );
 }

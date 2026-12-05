@@ -46,7 +46,7 @@ All of these require a staff session. List endpoints accept `page`, `page_size`,
 | DELETE | `/students/{student_id}/face` | deletes templates and revokes consent |
 | GET, POST | `/rfid-cards` | POST body `{ student_id, card_uid, replace }` |
 | PATCH, DELETE | `/rfid-cards/{card_id}` | |
-| GET, POST | `/buildings` | POST. `{ name, code }`. Codes are uppercased. Duplicate code is HTTP 409 |
+| GET, POST | `/buildings` | POST. `{ name, code }`. Duplicate code is HTTP 409 |
 | GET, POST | `/classrooms` | POST. Optional `building_id` links the room to a campus building |
 | GET, PATCH, DELETE | `/classrooms/{classroom_id}` | |
 | GET, POST | `/devices` | POST returns `api_key` once |
@@ -72,6 +72,8 @@ All of these require a staff session. List endpoints accept `page`, `page_size`,
 | PATCH, DELETE | `/timetable/{entry_id}` | admin |
 | GET | `/devices/{device_pk}/events` | recent scans, no API key |
 | GET | `/rfid-cards/{card_id}/history` | assignment history, no secrets |
+
+Class, course, classroom, and building codes are trimmed and internal spaces are removed, in the order typed. Case is kept, so `st 101` is stored as `st101`. Names, descriptions, and locations keep their internal spaces. Device ids are not rewritten this way. A device id may contain letters, numbers, dash, and underscore, and a space is rejected.
 
 Card UIDs are trimmed, separators are removed, and letters are uppercased. Length is not fixed. `a3:b2-914c` and `A3B2914C` are the same card. The UID is unique across active and inactive rows; assigning a UID that already exists updates that row instead of inserting a duplicate. `replace: true` deactivates the student's other active cards.
 

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, TextInput } from "../../../components/ui";
+import { Banner, Button, CodeName, Empty, Field, TextInput } from "../../../components/ui";
 import { api } from "../../../lib/api";
+import { formatShortCode } from "../../../lib/codes.mjs";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -140,11 +141,14 @@ export default function AcademicsPage() {
       >
         <h2 className="md:col-span-3 font-semibold">Classes</h2>
         <Field label="Name"><TextInput value={classForm.name} onChange={(event) => setClassForm({ ...classForm, name: event.target.value })} required /></Field>
-        <Field label="Code"><TextInput value={classForm.code} onChange={(event) => setClassForm({ ...classForm, code: event.target.value })} required /></Field>
+        <Field label="Code"><TextInput dir="ltr" value={classForm.code} onChange={(event) => setClassForm({ ...classForm, code: event.target.value })} required /></Field>
         <div className="flex items-end"><Button type="submit">Add class</Button></div>
         <ul className="md:col-span-3 text-sm text-slate-700">
           {classes.map((item) => (
-            <li key={item.id}>{item.code} · {item.name}{item.is_active ? "" : " · inactive"}</li>
+            <li key={item.id} dir="ltr">
+              <CodeName code={item.code} name={item.name} />
+              {item.is_active ? "" : " · inactive"}
+            </li>
           ))}
         </ul>
       </form>
@@ -158,11 +162,14 @@ export default function AcademicsPage() {
       >
         <h2 className="md:col-span-3 font-semibold">Courses</h2>
         <Field label="Name"><TextInput value={courseForm.name} onChange={(event) => setCourseForm({ ...courseForm, name: event.target.value })} required /></Field>
-        <Field label="Code"><TextInput value={courseForm.code} onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })} required /></Field>
+        <Field label="Code"><TextInput dir="ltr" value={courseForm.code} onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })} required /></Field>
         <div className="flex items-end"><Button type="submit">Add course</Button></div>
         <ul className="md:col-span-3 text-sm text-slate-700">
           {courses.map((item) => (
-            <li key={item.id}>{item.code} · {item.name}{item.is_active ? "" : " · inactive"}</li>
+            <li key={item.id} dir="ltr">
+              <CodeName code={item.code} name={item.name} />
+              {item.is_active ? "" : " · inactive"}
+            </li>
           ))}
         </ul>
       </form>
@@ -178,7 +185,7 @@ export default function AcademicsPage() {
         <Field label="Class">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={memberForm.school_class_id} onChange={(event) => setMemberForm({ ...memberForm, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Student">
@@ -206,13 +213,13 @@ export default function AcademicsPage() {
         <Field label="Course">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={enrollForm.course_id} onChange={(event) => setEnrollForm({ ...enrollForm, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Class">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={enrollForm.school_class_id} onChange={(event) => setEnrollForm({ ...enrollForm, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Student">
@@ -260,13 +267,13 @@ export default function AcademicsPage() {
         <Field label="Class">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={teacherForm.school_class_id} onChange={(event) => setTeacherForm({ ...teacherForm, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Course">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={teacherForm.course_id} onChange={(event) => setTeacherForm({ ...teacherForm, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <div className="flex items-end"><Button type="submit">Assign teacher</Button></div>
@@ -291,13 +298,13 @@ export default function AcademicsPage() {
         <Field label="Course">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={slotForm.course_id} onChange={(event) => setSlotForm({ ...slotForm, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {courses.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Class">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={slotForm.school_class_id} onChange={(event) => setSlotForm({ ...slotForm, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {classes.filter((item) => item.is_active).map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Teacher">
@@ -309,7 +316,7 @@ export default function AcademicsPage() {
         <Field label="Classroom">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={slotForm.classroom_id} onChange={(event) => setSlotForm({ ...slotForm, classroom_id: event.target.value })} required>
             <option value="">Select</option>
-            {rooms.map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {rooms.map((item) => <option key={item.id} dir="ltr" value={item.id}>{formatShortCode(item.code)}</option>)}
           </select>
         </Field>
         <Field label="Day">

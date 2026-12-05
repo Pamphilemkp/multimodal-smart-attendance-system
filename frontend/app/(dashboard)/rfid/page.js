@@ -105,8 +105,8 @@ export default function RfidPage() {
             <tbody>
               {rows.items.map((card) => (
                 <tr key={card.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-mono">{card.card_uid}</td>
-                  <td className="px-3 py-2">{card.student_number} · {card.student_name}</td>
+                  <td className="px-3 py-2 font-mono" dir="ltr">{card.card_uid}</td>
+                  <td className="px-3 py-2" dir="ltr">{card.student_number} · {card.student_name}</td>
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>

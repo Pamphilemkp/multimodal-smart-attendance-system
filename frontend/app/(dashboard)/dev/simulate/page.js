@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import WebcamCapture from "../../../../components/WebcamCapture";
 import { Banner, Button, Field, TextInput } from "../../../../components/ui";
 import { api } from "../../../../lib/api";
+import { formatShortCode } from "../../../../lib/codes.mjs";
 import { describeRequestError } from "../../../../lib/clientErrors.mjs";
 import { RESULT_HELP, badgeClass } from "../../../../lib/results";
 
@@ -120,8 +121,8 @@ export default function SimulatePage() {
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required>
             <option value="">Select</option>
             {devices.map((device) => (
-              <option key={device.id} value={device.device_id}>
-                {device.device_id} · {device.classroom_code || "no classroom"}
+              <option key={device.id} dir="ltr" value={device.device_id}>
+                {device.device_id} · {device.classroom_code ? formatShortCode(device.classroom_code) : "no classroom"}
               </option>
             ))}
           </select>
@@ -157,7 +158,7 @@ export default function SimulatePage() {
           <p className="mt-2 font-medium text-slate-900">
             {student.student_name} · {student.student_number}
           </p>
-          <p className="text-slate-600">
+          <p className="text-slate-600" dir="ltr">
             {student.course_name || "Course"} · {student.school_class_name || "Class"} · {student.classroom_name || "Classroom"}
           </p>
           <p className="text-slate-500">Scan time {student.rfid_scanned_at_local || "recorded by the server"} (school timezone). The browser clock is not the attendance time.</p>

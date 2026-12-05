@@ -1,3 +1,5 @@
+import { formatShortCode } from "./codes.mjs";
+
 export const ACTIVITY_LABELS = {
   "auth.login": "Signed In",
   "auth.logout": "Signed Out",
@@ -75,7 +77,7 @@ export function activityDescription(item) {
   if (typeof details.reason === "string" && details.reason.trim()) return details.reason.trim();
   if (typeof details.result_code === "string" && details.result_code.trim()) return humanizeKey(details.result_code);
   if (details.student_number) return `Student ${details.student_number}`;
-  if (details.code) return String(details.code);
+  if (details.code) return formatShortCode(details.code);
   if (details.device_id) return `Device ${details.device_id}`;
   if (details.fields) return `Updated ${details.fields}`;
   return "";

@@ -51,7 +51,7 @@ export default function ActivityPage() {
             <li key={`${item.session_id || "event"}-${index}`} className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
               <span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(item.result_code)}`}>{item.result_code}</span>
               <p className="mt-2">{RESULT_HELP[item.result_code] || item.message}</p>
-              <p className="mt-1 text-slate-700">{item.device_id || "No device"}</p>
+              <p className="mt-1 text-slate-700" dir="ltr" style={{ unicodeBidi: "isolate" }}>{item.device_id || "No device"}</p>
               <FailureTime value={item.created_at} timeZone={timeZone} />
             </li>
           ))}

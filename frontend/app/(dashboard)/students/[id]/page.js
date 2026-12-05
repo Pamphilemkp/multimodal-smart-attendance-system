@@ -90,8 +90,8 @@ export default function StudentDetailPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">{student.first_name} {student.last_name}</h1>
-        <p className="text-sm text-slate-500">{student.student_number} · {student.class_name} · {student.is_active ? "Active" : "Inactive"}</p>
+        <h1 className="text-2xl font-semibold" dir="ltr">{student.first_name} {student.last_name}</h1>
+        <p className="text-sm text-slate-500" dir="ltr">{student.student_number} · {student.class_name} · {student.is_active ? "Active" : "Inactive"}</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>

@@ -6,6 +6,15 @@ from datetime import date, datetime, time
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.codes import normalize_short_code
+
+
+def _compact_code(value: str) -> str:
+    cleaned = normalize_short_code(value)
+    if not cleaned:
+        raise ValueError("Code is required")
+    return cleaned
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -166,8 +175,8 @@ class BuildingIn(BaseModel):
 
     @field_validator("code")
     @classmethod
-    def upper_code(cls, value: str) -> str:
-        return value.strip().upper()
+    def compact_code(cls, value: str) -> str:
+        return _compact_code(value)
 
 
 class BuildingOut(ORMModel):
@@ -196,8 +205,8 @@ class ClassroomIn(BaseModel):
 
     @field_validator("code")
     @classmethod
-    def upper_code(cls, value: str) -> str:
-        return value.strip().upper()
+    def compact_code(cls, value: str) -> str:
+        return _compact_code(value)
 
 
 class ClassroomUpdate(BaseModel):
@@ -210,13 +219,10 @@ class ClassroomUpdate(BaseModel):
 
     @field_validator("code")
     @classmethod
-    def upper_code(cls, value: str | None) -> str | None:
+    def compact_code(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        cleaned = value.strip().upper()
-        if not cleaned:
-            raise ValueError("Code is required")
-        return cleaned
+        return _compact_code(value)
 
 
 class ClassroomOut(ORMModel):
@@ -545,12 +551,24 @@ class SchoolClassIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     code: str = Field(min_length=1, max_length=64)
 
+    @field_validator("code")
+    @classmethod
+    def compact_code(cls, value: str) -> str:
+        return _compact_code(value)
+
 
 class SchoolClassUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
     code: str | None = Field(default=None, min_length=1, max_length=64)
     is_active: bool | None = None
+
+    @field_validator("code")
+    @classmethod
+    def compact_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _compact_code(value)
 
 
 class SchoolClassOut(ORMModel):
@@ -568,6 +586,11 @@ class CourseIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=500)
 
+    @field_validator("code")
+    @classmethod
+    def compact_code(cls, value: str) -> str:
+        return _compact_code(value)
+
 
 class CourseUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -575,6 +598,13 @@ class CourseUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
+
+    @field_validator("code")
+    @classmethod
+    def compact_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _compact_code(value)
 
 
 class CourseOut(ORMModel):

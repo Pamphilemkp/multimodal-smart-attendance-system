@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, Modal, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, LtrText, Modal, ShortCode, TextInput } from "../../../components/ui";
+import { codeNameLabel } from "../../../lib/codes.mjs";
 
 const EMPTY = { device_id: "", name: "", classroom_id: "", device_type: "esp32_node", camera_capture_url: "" };
 
@@ -80,12 +81,12 @@ export default function DevicesPage() {
       <Banner>{error}</Banner>
       {admin && (
         <form onSubmit={create} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2">
-          <Field label="Device id"><TextInput value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required /></Field>
+          <Field label="Device id"><TextInput dir="ltr" value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required /></Field>
           <Field label="Name"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
           <Field label="Classroom">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {rooms.map((room) => <option key={room.id} value={room.id}>{room.code} · {room.name}</option>)}
+              {rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{codeNameLabel(room.code, room.name)}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">
@@ -104,8 +105,8 @@ export default function DevicesPage() {
             <tbody>
               {rows.items.map((device) => (
                 <tr key={device.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{device.name}<div className="text-xs text-slate-500">{device.device_id}</div></td>
-                  <td className="px-3 py-2">{device.classroom_code || "—"}</td>
+                  <td className="px-3 py-2">{device.name}<div className="text-xs text-slate-500"><LtrText>{device.device_id}</LtrText></div></td>
+                  <td className="px-3 py-2">{device.classroom_code ? <ShortCode value={device.classroom_code} /> : "—"}</td>
                   <td className="max-w-xs truncate px-3 py-2">{device.camera_capture_url || "Not set"}</td>
                   <td className="px-3 py-2">{device.last_seen_at ? device.last_seen_at.replace("T", " ").slice(0, 19) : "Never"}</td>
                   <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>

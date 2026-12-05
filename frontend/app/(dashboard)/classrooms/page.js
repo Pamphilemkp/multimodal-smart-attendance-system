@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, ShortCode, TextInput } from "../../../components/ui";
+import { codeNameLabel } from "../../../lib/codes.mjs";
 
 export default function ClassroomsPage() {
   const user = useSession();
@@ -86,7 +87,7 @@ export default function ClassroomsPage() {
         <form onSubmit={createBuilding} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3">
           <h2 className="md:col-span-3 font-semibold">Campus building</h2>
           <Field label="Name"><TextInput value={buildingForm.name} onChange={(event) => setBuildingForm({ ...buildingForm, name: event.target.value })} required /></Field>
-          <Field label="Code"><TextInput value={buildingForm.code} onChange={(event) => setBuildingForm({ ...buildingForm, code: event.target.value })} required /></Field>
+          <Field label="Code"><TextInput dir="ltr" value={buildingForm.code} onChange={(event) => setBuildingForm({ ...buildingForm, code: event.target.value })} required /></Field>
           <div className="flex items-end"><Button type="submit">Add building</Button></div>
         </form>
       )}
@@ -94,12 +95,12 @@ export default function ClassroomsPage() {
         <form onSubmit={create} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4">
           <h2 className="md:col-span-4 font-semibold">Room</h2>
           <Field label="Name"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
-          <Field label="Code"><TextInput value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} required /></Field>
+          <Field label="Code"><TextInput dir="ltr" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} required /></Field>
           <Field label="Building">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.building_id} onChange={(event) => setForm({ ...form, building_id: event.target.value })}>
               <option value="">No building</option>
               {buildings.filter((item) => item.is_active).map((item) => (
-                <option key={item.id} value={item.id}>{item.code} · {item.name}</option>
+                <option key={item.id} dir="ltr" value={item.id}>{codeNameLabel(item.code, item.name)}</option>
               ))}
             </select>
           </Field>
@@ -115,10 +116,10 @@ export default function ClassroomsPage() {
             <tbody>
               {rows.items.map((room) => (
                 <tr key={room.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{room.code}</td>
-                  <td className="px-3 py-2">{room.name}</td>
-                  <td className="px-3 py-2">{buildings.find((item) => item.id === room.building_id)?.name || "—"}</td>
-                  <td className="px-3 py-2">{room.location || "—"}</td>
+                  <td className="px-3 py-2"><ShortCode value={room.code} /></td>
+                  <td className="px-3 py-2" dir="ltr">{room.name}</td>
+                  <td className="px-3 py-2" dir="ltr">{buildings.find((item) => item.id === room.building_id)?.name || "—"}</td>
+                  <td className="px-3 py-2" dir="ltr">{room.location || "—"}</td>
                   <td className="px-3 py-2">{room.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right">{admin && room.is_active && <button type="button" className="text-rose-700" onClick={() => deactivate(room.id)}>Deactivate</button>}</td>
                 </tr>

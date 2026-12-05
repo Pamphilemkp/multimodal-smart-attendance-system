@@ -175,8 +175,9 @@ def test_short_demo_password_is_skipped(client, monkeypatch):
 def test_building_can_be_linked_to_a_room(client, admin):
     created = post(client, "/api/v1/buildings", json={"name": "DEMO North Hall", "code": "demo-north"})
     assert created.status_code == 201, created.text
-    assert created.json()["code"] == "DEMO-NORTH"
-    duplicate = post(client, "/api/v1/buildings", json={"name": "Again", "code": "DEMO-NORTH"})
+    assert created.json()["code"] == "demo-north"
+    assert created.json()["name"] == "DEMO North Hall"
+    duplicate = post(client, "/api/v1/buildings", json={"name": "Again", "code": " demo-north "})
     assert duplicate.status_code == 409
     room = post(
         client,

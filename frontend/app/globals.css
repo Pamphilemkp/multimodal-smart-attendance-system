@@ -4,12 +4,26 @@
   color-scheme: light;
 }
 
+html {
+  direction: ltr;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   background: #f3f0e8;
   color: #1c2430;
   font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+}
+
+input, textarea, select, option {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.code-text {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 button, input, select, textarea {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { RESULT_HELP, badgeClass } from "../../../lib/results";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, Modal, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, Modal, ShortCode, TextInput } from "../../../components/ui";
 
 export default function AttendancePage() {
   const user = useSession();
@@ -114,7 +114,7 @@ export default function AttendancePage() {
                   <td className="px-3 py-2">{row.rfid_scanned_at_local || row.attendance_time_local}</td>
                   <td className="px-3 py-2">{row.verified_at_local || "—"}</td>
                   <td className="px-3 py-2">{row.student_number} · {row.student_name}</td>
-                  <td className="px-3 py-2">{row.classroom_code}</td>
+                  <td className="px-3 py-2"><ShortCode value={row.classroom_code} /></td>
                   <td className="px-3 py-2">{row.status}</td>
                   <td className="px-3 py-2">{row.verification_method}</td>
                   <td className="px-3 py-2 text-right">

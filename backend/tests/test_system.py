@@ -140,7 +140,7 @@ def _world(client):
     assert "api_key" in device.json()
     assert "api_key_hash" not in device.json()
     fetched = client.get(f"/api/v1/devices/{device.json()['id']}")
-    assert fetched.json()["classroom_code"] == "LAB-1"
+    assert fetched.json()["classroom_code"] == "lab-1"
     assert "api_key" not in fetched.json()
     assert hash_device_key(device.json()["api_key"]) not in fetched.text
     return room.json(), device.json()

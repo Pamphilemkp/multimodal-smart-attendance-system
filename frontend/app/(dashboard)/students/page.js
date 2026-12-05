@@ -96,11 +96,11 @@ export default function StudentsPage() {
             <tbody>
               {rows.items.map((student) => (
                 <tr key={student.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{student.student_number}</td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2" dir="ltr">{student.student_number}</td>
+                  <td className="px-3 py-2" dir="ltr">
                     <Link className="text-teal-800" href={`/students/${student.id}`}>{student.first_name} {student.last_name}</Link>
                   </td>
-                  <td className="px-3 py-2">{student.class_name}</td>
+                  <td className="px-3 py-2" dir="ltr">{student.class_name}</td>
                   <td className="px-3 py-2">{student.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right">
                     {admin && student.is_active && (

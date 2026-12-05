@@ -37,3 +37,10 @@ test("description uses a stored reason and does not invent one", () => {
   assert.equal(activityDescription({ details: null }), "");
   assert.equal(activityDescription({}), "");
 });
+
+test("activity codes keep typed order without spaces, and reasons keep theirs", () => {
+  assert.equal(activityDescription({ details: { code: "st 101" } }), "st101");
+  assert.equal(activityDescription({ details: { code: "  ST 101  " } }), "ST101");
+  assert.equal(activityDescription({ details: { reason: "Moved st 101 after lunch" } }), "Moved st 101 after lunch");
+  assert.equal(activityDescription({ details: { device_id: "node-01" } }), "Device node-01");
+});
