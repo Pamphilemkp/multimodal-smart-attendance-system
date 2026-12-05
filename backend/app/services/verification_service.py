@@ -18,6 +18,7 @@ from app.core.result_codes import (
     DEVICE_ERROR,
     FACE_MISMATCH,
     FACE_VERIFIED,
+    NO_FACE_TEMPLATE,
     MULTIPLE_FACES_DETECTED,
     NO_ACTIVE_SESSION,
     NO_FACE_DETECTED,
@@ -49,6 +50,7 @@ from app.recognition.base import TemplateView
 from app.recognition.factory import get_recognition_adapter
 from app.schemas.dto import DeviceStatusOut
 from app.services.academic import student_matches_session
+from app.services.face_service import has_enrolled_face
 from app.services.audit import write_audit
 from app.services.runtime import get_runtime
 
@@ -223,8 +225,11 @@ def staff_status(db: Session, session_id: int) -> dict:
             "rfid_scanned_at_local": format_local(scanned, runtime.school_timezone),
             "attendance_session_id": session.attendance_session_id,
             "course_name": course.name if course else None,
+            "course_code": course.code if course else None,
             "school_class_name": school_class.name if school_class else None,
+            "school_class_code": school_class.code if school_class else None,
             "classroom_name": room.name if room else None,
+            "face_enrolled": has_enrolled_face(db, session.student_id),
         }
     )
     return base
@@ -299,6 +304,8 @@ def _recognize(db: Session, session: VerificationSession, image, runtime) -> Dev
     )
     if outcome.status == "match":
         return _record_attendance(db, session, outcome.score)
+    if outcome.status == "no_template" or (outcome.status == "mismatch" and (outcome.message or "") in {"No face template", "No enrolled face"}):
+        return _complete(db, session, NO_FACE_TEMPLATE, "No enrolled face", score=outcome.score)
     if outcome.status == "mismatch":
         return _complete(db, session, FACE_MISMATCH, outcome.message or "Face mismatch", score=outcome.score)
     mapped = {

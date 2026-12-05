@@ -39,7 +39,7 @@ The school decides how long attendance rows, audit rows, and templates are kept.
 - The cosine threshold is uncalibrated until the school runs the procedure in [face-recognition.md](face-recognition.md).
 - A stolen device API key can submit scans until an administrator rotates it.
 - Serial RFID, if enabled, trusts the machine that owns the COM port. Keep that port on a machine the school controls.
-- The Development Simulation page calls the real scan service with the administrator session. It does not receive device API keys. It is off unless `DEV_RFID_SIMULATION=true`, and it is forced off when `ENVIRONMENT=production`.
+- The Local testing page calls the real scan service with the administrator session. It does not receive device API keys. It is off unless `DEV_RFID_SIMULATION=true`, and it is forced off when `ENVIRONMENT=production`.
 
 ## Logging
 

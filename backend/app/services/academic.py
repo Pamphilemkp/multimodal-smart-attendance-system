@@ -781,7 +781,7 @@ def _validate_slot(
     _teacher(db, teacher_user_id)
     room = db.get(Classroom, classroom_id)
     if room is None or not room.is_active:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
     others = db.scalars(
         select(TimetableEntry).where(TimetableEntry.is_active.is_(True), TimetableEntry.day_of_week == day_of_week)
     ).all()
@@ -793,7 +793,7 @@ def _validate_slot(
         if not _dates_overlap(valid_from, valid_until, other.valid_from, other.valid_until):
             continue
         if other.classroom_id == classroom_id:
-            raise AppError(f"That classroom already has a class on {weekday_name(day_of_week)} at this time", 409)
+            raise AppError(f"That room already has a class on {weekday_name(day_of_week)} at this time", 409)
         if other.school_class_id == school_class_id:
             raise AppError(f"That class already has a lesson on {weekday_name(day_of_week)} at this time", 409)
         if other.teacher_user_id == teacher_user_id:

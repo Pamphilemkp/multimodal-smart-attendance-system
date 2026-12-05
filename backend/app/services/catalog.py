@@ -268,7 +268,7 @@ def create_classroom(db: Session, data, actor_id: int) -> Classroom:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise AppError("Classroom code already exists", 409) from exc
+        raise AppError("Room code already exists", 409) from exc
     write_audit(db, actor_id, "classroom.created", "classroom", room.id, {"code": room.code})
     db.commit()
     db.refresh(room)
@@ -278,7 +278,7 @@ def create_classroom(db: Session, data, actor_id: int) -> Classroom:
 def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Classroom:
     room = db.get(Classroom, classroom_id)
     if room is None:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
     changes = data.model_dump(exclude_unset=True)
     if "code" in changes:
         changes["code"] = optional_short_code(changes["code"])
@@ -293,7 +293,7 @@ def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Cla
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise AppError("Classroom code already exists", 409) from exc
+        raise AppError("Room code already exists", 409) from exc
     write_audit(db, actor_id, "classroom.updated", "classroom", room.id, {"fields": ",".join(sorted(changes))})
     db.commit()
     db.refresh(room)
@@ -303,7 +303,7 @@ def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Cla
 def deactivate_classroom(db: Session, classroom_id: int, actor_id: int) -> Classroom:
     room = db.get(Classroom, classroom_id)
     if room is None:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
     room.is_active = False
     room.updated_at = utcnow()
     write_audit(db, actor_id, "classroom.deactivated", "classroom", room.id, {"code": room.code})
@@ -325,7 +325,7 @@ def list_classrooms(db: Session, q: str | None, is_active: bool | None, sort: st
 def get_classroom(db: Session, classroom_id: int) -> Classroom:
     room = db.get(Classroom, classroom_id)
     if room is None:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
     return room
 
 
@@ -334,7 +334,7 @@ def _require_classroom(db: Session, classroom_id: int | None) -> None:
         return
     room = db.get(Classroom, classroom_id)
     if room is None or not room.is_active:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
 
 
 def device_payload(db: Session, device: DeviceNode) -> dict:
@@ -452,6 +452,8 @@ def get_device(db: Session, device_pk: int) -> dict:
 
 
 def _card_payload(db: Session, card: RFIDCard) -> dict:
+    from app.services.face_service import has_enrolled_face
+
     student = db.get(Student, card.student_id)
     return {
         "id": card.id,
@@ -461,6 +463,7 @@ def _card_payload(db: Session, card: RFIDCard) -> dict:
         "card_uid": card.card_uid,
         "is_active": card.is_active,
         "assigned_at": card.assigned_at,
+        "face_enrolled": has_enrolled_face(db, card.student_id) if student is not None else False,
     }
 
 

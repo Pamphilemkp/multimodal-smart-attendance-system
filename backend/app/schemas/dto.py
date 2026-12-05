@@ -386,6 +386,7 @@ class RFIDOut(ORMModel):
     card_uid: str
     is_active: bool
     assigned_at: datetime
+    face_enrolled: bool = False
 
 
 class RFIDPage(PageMeta):
@@ -450,8 +451,11 @@ class VerificationOut(DeviceStatusOut):
     rfid_scanned_at_local: str | None = None
     attendance_session_id: int | None = None
     course_name: str | None = None
+    course_code: str | None = None
     school_class_name: str | None = None
+    school_class_code: str | None = None
     classroom_name: str | None = None
+    face_enrolled: bool = False
 
 
 class ManualAttendanceIn(BaseModel):
@@ -995,6 +999,12 @@ class CancelSessionIn(BaseModel):
     reason: str = Field(min_length=8, max_length=500)
 
 
+class RoomDeviceOut(BaseModel):
+    id: int
+    device_id: str
+    name: str
+
+
 class AttendanceSessionOut(BaseModel):
     id: int
     course_id: int
@@ -1008,6 +1018,7 @@ class AttendanceSessionOut(BaseModel):
     classroom_id: int
     classroom_code: str | None = None
     classroom_name: str
+    room_devices: list[RoomDeviceOut] = []
     timetable_entry_id: int | None
     session_date: date
     starts_at: datetime

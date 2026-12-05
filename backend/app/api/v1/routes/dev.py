@@ -21,8 +21,7 @@ def simulate(body: RfidScanIn, user: User = Depends(require_admin), db: Session 
     """
     if not get_settings().simulation_enabled:
         raise AppError(
-            "Development RFID simulation is disabled. Set DEV_RFID_SIMULATION=true in backend/.env and restart the API. "
-            "Production ignores this flag.",
+            "Set DEV_RFID_SIMULATION=true in backend/.env and restart the API.",
             404,
         )
     device = db.scalar(select(DeviceNode).where(DeviceNode.device_id == body.device_id, DeviceNode.is_active.is_(True)))

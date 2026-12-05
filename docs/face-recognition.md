@@ -52,7 +52,7 @@ Defaults, all configurable in settings:
 | Box size | at least 50 px on the short side | `NO_FACE_DETECTED`, message `Face too small` |
 | Laplacian variance | 0, which disables the blur gate | `Poor face image` when a future calibration sets a floor |
 | Cosine similarity | 0.363 | `FACE_MISMATCH` |
-| Templates | only the RFID-selected student | `FACE_MISMATCH`, message `No face template`, when that student has none |
+| Templates | only the RFID-selected student | `NO_FACE_TEMPLATE`, message `No enrolled face`, when that student has none |
 
 `0.363` is the starting threshold used by the OpenCV Zoo SFace sample. It is model-specific. It is not a measured false-accept rate for this school, this camera, or this lighting.
 
@@ -76,7 +76,7 @@ The real adapter is still constructed in two tests: one with an empty model dire
 
 ## Webcam in the development simulator
 
-The Development Simulation page can open `navigator.mediaDevices.getUserMedia`, show a preview, wait three seconds, and POST one JPEG to `POST /api/v1/verification/{session_id}/image`. The browser does not choose the student and does not decide the match. The session id came from the RFID scan. The server still compares only that student's templates and does not store the JPEG. Tracks are stopped when verification finishes, the panel closes, or the page is left.
+The Local testing page can open `navigator.mediaDevices.getUserMedia`, show a preview, wait three seconds, and POST one JPEG to `POST /api/v1/verification/{session_id}/image`. The browser does not choose the student and does not decide the match. The session id came from the RFID scan. The server still compares only that student's templates and does not store the JPEG. Tracks are stopped when verification finishes, the panel closes, or the page is left.
 
 Browsers expose the camera on `http://localhost` (or `http://127.0.0.1`) and on HTTPS. Another plain `http` origin is blocked by the browser. A missing camera, a denied permission, or a camera that is already in use is reported in the page. Those cases are not a face mismatch.
 

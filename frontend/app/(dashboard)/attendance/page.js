@@ -73,7 +73,7 @@ export default function AttendancePage() {
       >
         <Field label="Date"><TextInput type="date" value={filters.on_date} onChange={(event) => setFilters({ ...filters, on_date: event.target.value })} /></Field>
         <Field label="Student id"><TextInput value={filters.student_id} onChange={(event) => setFilters({ ...filters, student_id: event.target.value })} /></Field>
-        <Field label="Classroom id"><TextInput value={filters.classroom_id} onChange={(event) => setFilters({ ...filters, classroom_id: event.target.value })} /></Field>
+        <Field label="Room id"><TextInput value={filters.classroom_id} onChange={(event) => setFilters({ ...filters, classroom_id: event.target.value })} /></Field>
         <Field label="Device id"><TextInput value={filters.device_id} onChange={(event) => setFilters({ ...filters, device_id: event.target.value })} /></Field>
         <Field label="Method">
           <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={filters.method} onChange={(event) => setFilters({ ...filters, method: event.target.value })}>
@@ -106,7 +106,7 @@ export default function AttendancePage() {
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-3 py-2">RFID time</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Student</th><th className="px-3 py-2">Classroom</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Method</th><th /></tr>
+              <tr><th className="px-3 py-2">RFID time</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Student</th><th className="px-3 py-2">Room</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Method</th><th /></tr>
             </thead>
             <tbody>
               {rows.items.map((row) => (

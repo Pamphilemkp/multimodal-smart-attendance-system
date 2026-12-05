@@ -144,8 +144,8 @@ class OpenCvSFaceAdapter:
             return detected
         if not templates:
             return FaceRead(
-                status="mismatch",
-                message="No face template",
+                status="no_template",
+                message="No enrolled face",
                 face_count=1,
                 compared_template_ids=compared,
             )

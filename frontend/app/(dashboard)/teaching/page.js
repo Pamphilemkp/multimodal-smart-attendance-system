@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, ShortCode, TextInput } from "../../../components/ui";
+import { Banner, Button, CodeName, Empty, Field, TextInput } from "../../../components/ui";
 import { api } from "../../../lib/api";
 import { codeNameLabel } from "../../../lib/codes.mjs";
-import { badgeClass } from "../../../lib/results";
+import { badgeClass, explainResult } from "../../../lib/results";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -16,7 +17,7 @@ export default function TeachingPage() {
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState(null);
   const [activity, setActivity] = useState(null);
-  const [manual, setManual] = useState({ course_id: "", school_class_id: "", classroom_id: "", reason: "" });
+  const [manual, setManual] = useState({ course_id: "", school_class_id: "", classroom_id: "", session_date: "", reason: "" });
   const [catalog, setCatalog] = useState({ courses: [], classes: [], rooms: [] });
 
   async function load() {
@@ -99,11 +100,12 @@ export default function TeachingPage() {
           school_class_id: Number(manual.school_class_id),
           classroom_id: Number(manual.classroom_id),
           manual_reason: manual.reason,
+          ...(manual.session_date ? { session_date: manual.session_date } : {}),
         },
       });
       setNotice("Manual session opened and audited. Students are not marked present.");
       setSelected(session);
-      setManual({ course_id: "", school_class_id: "", classroom_id: "", reason: "" });
+      setManual({ course_id: "", school_class_id: "", classroom_id: "", session_date: "", reason: "" });
       await load();
     } catch (err) {
       setError(err.message);
@@ -145,7 +147,7 @@ export default function TeachingPage() {
             {board.open_sessions.map((session) => (
               <li key={session.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span dir="ltr">
-                  {session.course_name} · <ShortCode value={session.school_class_code} /> · {session.classroom_name} · {session.present_count} present
+                  {session.course_name} · <CodeName code={session.school_class_code} name={session.school_class_name} /> · Room {session.classroom_name} · {deviceLine(session)} · {session.present_count} present
                 </span>
                 <Button type="button" tone="quiet" onClick={() => setSelected(session)}>
                   Monitor
@@ -164,7 +166,7 @@ export default function TeachingPage() {
               <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2">
                 <div>
                   <p className="font-medium">{entry.start_time}–{entry.end_time} · {entry.course_name}</p>
-                  <p className="text-slate-500" dir="ltr">{entry.school_class_name} · {entry.classroom_name} · {entry.teacher_name}</p>
+                  <p className="text-slate-500" dir="ltr"><CodeName code={entry.school_class_code} name={entry.school_class_name} /> · Room {entry.classroom_name} · {entry.teacher_name}</p>
                 </div>
                 <Button type="button" onClick={() => start(entry)}>Start attendance</Button>
               </li>
@@ -182,7 +184,7 @@ export default function TeachingPage() {
                 {day.entries.length === 0 && <p className="mt-1 text-slate-500">No lessons</p>}
                 {day.entries.map((entry) => (
                   <p key={entry.id} className="mt-1 text-slate-700" dir="ltr">
-                    {entry.start_time} {entry.course_name || entry.course_code} · <ShortCode value={entry.school_class_code} /> · {entry.classroom_name}
+                    {entry.start_time} {entry.course_name || entry.course_code} · <CodeName code={entry.school_class_code} name={entry.school_class_name} /> · Room {entry.classroom_name}
                   </p>
                 ))}
               </div>
@@ -192,7 +194,7 @@ export default function TeachingPage() {
       )}
       <form onSubmit={startManual} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2">
           <h2 className="md:col-span-2 font-semibold">Manual session</h2>
-          <p className="md:col-span-2 text-sm text-slate-500">Outside the timetable. A reason is required and the open is audited. Students are not marked present.</p>
+          <p className="md:col-span-2 text-sm text-slate-500">Outside the timetable. Pick the same room the device is assigned to. A reason is required and the open is audited. Students are not marked present. The laptop camera is on Local testing.</p>
           <Field label="Course">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.course_id} onChange={(event) => setManual({ ...manual, course_id: event.target.value })} required>
               <option value="">Select</option>
@@ -205,11 +207,14 @@ export default function TeachingPage() {
               {catalog.classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{codeNameLabel(item.code, item.name)}</option>)}
             </select>
           </Field>
-          <Field label="Classroom">
+          <Field label="Room">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.classroom_id} onChange={(event) => setManual({ ...manual, classroom_id: event.target.value })} required>
               <option value="">Select</option>
               {catalog.rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
             </select>
+          </Field>
+          <Field label="Date">
+            <TextInput type="date" value={manual.session_date} onChange={(event) => setManual({ ...manual, session_date: event.target.value })} />
           </Field>
           <Field label="Reason">
             <TextInput value={manual.reason} onChange={(event) => setManual({ ...manual, reason: event.target.value })} required minLength={8} />
@@ -221,8 +226,12 @@ export default function TeachingPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold">{selected.course_name}</h2>
-              <p className="text-sm text-slate-600">
-                <span dir="ltr">{selected.school_class_name} · {selected.classroom_name} · {selected.session_date}</span>
+              <p className="text-sm text-slate-600" dir="ltr">
+                Class <CodeName code={selected.school_class_code} name={selected.school_class_name} /> · Course {selected.course_name} · Room {selected.classroom_name} · {selected.session_date}
+              </p>
+              <p className="text-sm text-slate-600" dir="ltr">Device in this room: {deviceLine(selected)}</p>
+              <p className="text-sm">
+                <Link className="text-teal-800" href={`/dev/simulate?session=${selected.id}`}>Continue this session on Local testing</Link>
               </p>
               <p className="text-sm text-slate-500">
                 {selected.starts_at_local} – {selected.ends_at_local} · {selected.status} · {selected.activation_mode}
@@ -243,7 +252,10 @@ export default function TeachingPage() {
                     <tr key={row.session_id} className="border-t border-slate-100">
                       <td className="px-2 py-1">{row.rfid_scanned_at_local}</td>
                       <td className="px-2 py-1">{row.student_number} · {row.student_name}</td>
-                      <td className="px-2 py-1"><span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(row.result_code)}`}>{row.result_code}</span></td>
+                      <td className="px-2 py-1">
+                        <span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(row.result_code)}`}>{row.result_code}</span>
+                        <p className="mt-1 text-slate-600">{explainResult(row.result_code, row.result_message)}</p>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -257,4 +269,10 @@ export default function TeachingPage() {
       )}
     </div>
   );
+}
+
+function deviceLine(session) {
+  const devices = session.room_devices || [];
+  if (devices.length === 0) return "no device in this room";
+  return devices.map((device) => `${device.device_id} · ${device.name}`).join(", ");
 }

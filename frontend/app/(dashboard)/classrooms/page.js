@@ -47,7 +47,7 @@ export default function ClassroomsPage() {
             building_id: form.building_id ? Number(form.building_id) : null,
           },
         });
-        setNotice("Classroom updated.");
+        setNotice("Room updated.");
       } else {
         await api("/api/v1/classrooms", {
           method: "POST",
@@ -57,7 +57,7 @@ export default function ClassroomsPage() {
             building_id: form.building_id ? Number(form.building_id) : null,
           },
         });
-        setNotice("Classroom saved.");
+        setNotice("Room saved.");
       }
       setForm({ id: null, name: "", location: "", building_id: "" });
       await load();
@@ -70,7 +70,7 @@ export default function ClassroomsPage() {
     if (!window.confirm("Deactivate this room? It stays on record, and attendance history stays.")) return;
     try {
       await api(`/api/v1/classrooms/${id}/deactivate`, { method: "POST" });
-      setNotice("Classroom deactivated.");
+      setNotice("Room deactivated.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -81,7 +81,7 @@ export default function ClassroomsPage() {
     if (!window.confirm(`Delete ${room.name}? This removes the room when nothing else uses it.`)) return;
     try {
       await api(`/api/v1/classrooms/${room.id}`, { method: "DELETE" });
-      setNotice("Classroom deleted.");
+      setNotice("Room deleted.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -91,8 +91,8 @@ export default function ClassroomsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">Classrooms</h1>
-        <p className="text-sm text-slate-500">A classroom is a physical room. Building names on this desk are examples, not official CIU rooms.</p>
+        <h1 className="text-2xl font-semibold">Rooms</h1>
+        <p className="text-sm text-slate-500">A room is where a class meets and where a device is assigned. Building names on this desk are examples, not official CIU rooms.</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
@@ -194,7 +194,7 @@ export default function ClassroomsPage() {
           </div>
         </form>
       )}
-      {rows && rows.items.length === 0 && <Empty>No classrooms yet.</Empty>}
+      {rows && rows.items.length === 0 && <Empty>No rooms yet.</Empty>}
       {rows && rows.items.length > 0 && (
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">

@@ -234,7 +234,7 @@ export default function StudentDetailPage() {
         </Panel>
         <Panel title="Face enrollment">
           <p className="mb-2 text-sm text-slate-600">
-            {face?.enrolled ? `${face.active_template_count} active template(s)` : "Not enrolled"}
+            {face?.enrolled ? `${face.active_template_count} enrolled face template(s)` : "No enrolled face"}
             {face?.consent_active ? " · consent recorded" : " · no active consent"}
           </p>
           <p className="mb-3 text-sm text-slate-500">Purpose is fixed: attendance verification only. The image is checked and discarded.</p>

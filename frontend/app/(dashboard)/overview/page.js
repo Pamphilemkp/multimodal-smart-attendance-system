@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import ActivityRow from "../../../components/ActivityRow";
 import { api } from "../../../lib/api";
-import { RESULT_HELP, badgeClass } from "../../../lib/results";
+import { badgeClass, explainResult } from "../../../lib/results";
 import { Banner, Empty, Panel } from "../../../components/ui";
 
 export default function OverviewPage() {
@@ -24,7 +24,7 @@ export default function OverviewPage() {
     ["Active students", data.active_student_count],
     ["RFID cards", data.rfid_card_count],
     ["Face profiles", data.face_profile_count],
-    ["Classrooms", data.active_classroom_count],
+    ["Rooms", data.active_classroom_count],
     ["Active devices", data.active_device_count],
     ["Seen recently", data.devices_seen_recently],
     ["Verified today", data.today_verified_attendance],
@@ -69,7 +69,7 @@ export default function OverviewPage() {
               {data.recent_failures.map((item, index) => (
                 <li key={`${item.source}-${item.session_id || index}`}>
                   <span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(item.result_code)}`}>{item.result_code}</span>
-                  <p className="mt-1 text-slate-600">{RESULT_HELP[item.result_code] || item.message}</p>
+                  <p className="mt-1 text-slate-600">{explainResult(item.result_code, item.message)}</p>
                 </li>
               ))}
             </ul>

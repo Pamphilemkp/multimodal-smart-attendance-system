@@ -16,6 +16,21 @@ from app.services.audit import write_audit
 from app.services.runtime import get_runtime
 
 
+def has_enrolled_face(db: Session, student_id: int) -> bool:
+    """True only when an active template and attendance-verification consent both exist."""
+    template = db.scalar(
+        select(FaceTemplate.id).where(FaceTemplate.student_id == student_id, FaceTemplate.is_active.is_(True)).limit(1)
+    )
+    consent = db.scalar(
+        select(BiometricConsent.id).where(
+            BiometricConsent.student_id == student_id,
+            BiometricConsent.is_active.is_(True),
+            BiometricConsent.purpose == CONSENT_PURPOSE,
+        ).limit(1)
+    )
+    return template is not None and consent is not None
+
+
 def face_status(db: Session, student_id: int) -> dict:
     student = db.get(Student, student_id)
     if student is None:

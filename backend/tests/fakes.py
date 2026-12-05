@@ -86,11 +86,11 @@ class ScriptedRecognitionAdapter:
             return FaceRead(status="too_small", message="Face too small", face_count=1, compared_template_ids=compared)
         if tag == "poor":
             return FaceRead(status="poor_quality", message="Poor face image", face_count=1, compared_template_ids=compared)
+        if not templates:
+            return FaceRead(status="no_template", message="No enrolled face", face_count=1, compared_template_ids=compared)
         if tag and tag.startswith("probe:"):
             token = tag.split(":", 1)[1].encode("utf-8")
             if any(item.embedding == token for item in templates):
                 return FaceRead(status="match", message="Attendance OK", score=0.91, face_count=1, compared_template_ids=compared)
             return FaceRead(status="mismatch", message="Face mismatch", score=0.05, face_count=1, compared_template_ids=compared)
-        if not templates:
-            return FaceRead(status="mismatch", message="No face template", face_count=1, compared_template_ids=compared)
         return FaceRead(status="error", message="Device error", face_count=0, compared_template_ids=compared)

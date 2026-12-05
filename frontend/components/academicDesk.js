@@ -949,7 +949,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
       >
         <div className="md:col-span-3">
           <h2 className="font-semibold">{form.id ? "Edit timetable entry" : "Weekly timetable"}</h2>
-          <p className="mt-1 text-xs text-slate-500">A room, class, or lecturer cannot be booked twice at the same time. The room is a classroom, not a class code.</p>
+          <p className="mt-1 text-xs text-slate-500">A room, class, or lecturer cannot be booked twice at the same time. The room is where the class meets. It is not the class code.</p>
         </div>
         <Field label="Course">
           <SelectInput value={form.course_id} onChange={(event) => setForm({ ...form, course_id: event.target.value })} required>
@@ -969,7 +969,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
             {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
           </SelectInput>
         </Field>
-        <Field label="Classroom">
+        <Field label="Room">
           <SelectInput value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })} required>
             <option value="">Select</option>
             {rooms.map((item) => <option key={item.id} value={item.id}>{roomLabel(item)}</option>)}
@@ -997,7 +997,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
                 <th className="px-3 py-2">When</th>
                 <th className="px-3 py-2">Course</th>
                 <th className="px-3 py-2">Class</th>
-                <th className="px-3 py-2">Classroom</th>
+                <th className="px-3 py-2">Room</th>
                 <th className="px-3 py-2">Lecturer</th>
                 <th className="px-3 py-2">Status</th>
                 <th />

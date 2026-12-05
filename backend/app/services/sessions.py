@@ -16,6 +16,7 @@ from app.models import (
     AttendanceSession,
     Classroom,
     Course,
+    DeviceNode,
     SchoolClass,
     Student,
     TimetableEntry,
@@ -85,7 +86,7 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
         return row, True
 
     if data.course_id is None or data.school_class_id is None or data.classroom_id is None:
-        raise AppError("Manual activation requires a course, class, and classroom", 422)
+        raise AppError("Manual activation requires a course, class, and room", 422)
     reason = (data.manual_reason or "").strip()
     if len(reason) < 8:
         raise AppError("Manual activation requires a reason of at least 8 characters", 422)
@@ -98,7 +99,7 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
     if school_class is None or not school_class.is_active:
         raise AppError("Class not found", 404)
     if room is None or not room.is_active:
-        raise AppError("Classroom not found", 404)
+        raise AppError("Room not found", 404)
     session_day = data.session_date or today
     start_clock = data.start_time or _local_clock(utcnow(), zone)
     end_clock = data.end_time or _add_minutes(start_clock, 45)
@@ -262,6 +263,15 @@ def teaching_board(db: Session, user: User) -> dict:
     }
 
 
+def _room_devices(db: Session, classroom_id: int) -> list[dict]:
+    rows = db.scalars(
+        select(DeviceNode)
+        .where(DeviceNode.classroom_id == classroom_id, DeviceNode.is_active.is_(True))
+        .order_by(DeviceNode.device_id)
+    ).all()
+    return [{"id": row.id, "device_id": row.device_id, "name": row.name} for row in rows]
+
+
 def pack_session(db: Session, row: AttendanceSession) -> dict:
     runtime = get_runtime(db)
     zone = runtime.school_timezone
@@ -285,6 +295,7 @@ def pack_session(db: Session, row: AttendanceSession) -> dict:
         "classroom_id": row.classroom_id,
         "classroom_code": room.code if room else "",
         "classroom_name": room.name if room else "",
+        "room_devices": _room_devices(db, row.classroom_id),
         "timetable_entry_id": row.timetable_entry_id,
         "session_date": row.session_date,
         "starts_at": row.starts_at,
@@ -335,7 +346,7 @@ def _insert(db: Session, **kwargs) -> AttendanceSession:
             db.add(row)
             db.flush()
     except IntegrityError as exc:
-        raise AppError("Another attendance session is already open for this classroom or class", 409) from exc
+        raise AppError("Another attendance session is already open for this room or class", 409) from exc
     write_audit(
         db,
         actor.id,
@@ -348,6 +359,8 @@ def _insert(db: Session, **kwargs) -> AttendanceSession:
             "classroom_id": row.classroom_id,
             "activation_mode": row.activation_mode,
             "session_date": row.session_date.isoformat(),
+            "manual_reason": row.manual_reason,
+            "reason": row.manual_reason,
         },
     )
     db.commit()
@@ -369,7 +382,7 @@ def _ensure_no_other_open(db: Session, classroom_id: int, school_class_id: int, 
         select(AttendanceSession).where(AttendanceSession.classroom_id == classroom_id, AttendanceSession.status == "open")
     )
     if room_open is not None and room_open.id != ignore_id:
-        raise AppError("Another attendance session is already open in this classroom", 409)
+        raise AppError("Another attendance session is already open in this room", 409)
     class_open = db.scalar(
         select(AttendanceSession).where(AttendanceSession.school_class_id == school_class_id, AttendanceSession.status == "open")
     )

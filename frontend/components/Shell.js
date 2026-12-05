@@ -12,7 +12,7 @@ const LINKS = [
   ["/students", "Students"],
   ["/academics", "Academics"],
   ["/rfid", "RFID cards"],
-  ["/classrooms", "Classrooms"],
+  ["/classrooms", "Rooms"],
   ["/devices", "Devices"],
   ["/attendance", "Attendance"],
   ["/reports", "Reports"],
@@ -26,7 +26,7 @@ export default function Shell({ children }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const visible = LINKS.filter(([href]) => user.role === "administrator" || href !== "/academics");
-  const links = user?.features?.dev_rfid_simulation ? [...visible, ["/dev/simulate", "Development Simulation"]] : visible;
+  const links = [...visible, ["/dev/simulate", "Local testing"]];
 
   async function logout() {
     try {

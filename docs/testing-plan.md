@@ -63,8 +63,8 @@ These were not driven in a browser for the activity-layout and webcam pass. Pyte
 
 1. Sign in and open **Overview**. A staff row shows a title such as **Signed In**, the full name on its own line, then a date and a time separated by a middle dot, for example `December 5, 2026` and `01:00 AM`. The name is not glued to the timestamp. Narrow the window and confirm the lines wrap instead of colliding.
 2. Open **Activity** and confirm the staff audit uses the same layout. The verification-failures tab shows the device and the time on separate lines.
-3. With `DEV_RFID_SIMULATION` false, open `/dev/simulate` if the link is hidden, or confirm the navigation omits **Development Simulation**, and the page text tells you to set `DEV_RFID_SIMULATION=true` in `backend/.env` and restart.
-4. Turn the flag on, restart the API, sign in as an administrator, and open **Development Simulation**. Select a device and a card. The response JSON is the server's. The student name comes from that response, not from a student picker.
+3. With `DEV_RFID_SIMULATION` false, open **Local testing** (`/dev/simulate`). The page says to set `DEV_RFID_SIMULATION=true` in `backend/.env` and restart the API.
+4. Turn the flag on, restart the API, sign in as an administrator, and open **Local testing**. Open a manual session for the device's room, then select that device and a card. The student name comes from the server response, not from a student picker.
 5. Allow the camera. Confirm a countdown, one capture, and a result. Attendance text says a row was saved only after both checks succeed.
 6. Block the camera permission and confirm the permission-denied message. Unplug or disable the camera and confirm the unavailable message.
 7. Stop the API and submit a scan. Confirm: "The server could not be reached. Check that the API is running, then try again."

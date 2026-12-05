@@ -14,12 +14,18 @@ This repository is a monorepo:
 
 The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, and firmware. This software returns status codes. It does not drive GPIO. Physical integration is not complete and is not claimed as tested.
 
+## Test with your computer camera
+
+The connected path is **Local testing** (`/dev/simulate`). It opens a manual attendance session, accepts an RFID card, and uses the laptop camera on that same page. How to sign in, create the records, run a test, and what happens later with the Arduino and ESP32 boards is in [docs/testing-hub.md](docs/testing-hub.md).
+
+Add `DEV_RFID_SIMULATION=true` to `backend/.env` yourself, then restart the API. Do not copy `.env.example` over an existing `.env`. If the flag is off, the page says to set it and restart. Production keeps the simulator at HTTP 404.
+
 ## How a mark is made
 
 1. A teacher, or an administrator, opens one attendance session for a timetable lesson or, with a written reason, outside the timetable. Nobody is marked present by that action.
 2. The node reads a card UID and sends it with its own `device_id` and a unique `event_id`. The development simulator can send the same body, but only when an administrator is signed in and `DEV_RFID_SIMULATION=true`. It does not use a device API key.
 3. The server stamps the request with its own UTC time, normalizes the UID, and looks up one active card. An unknown card, an inactive card, or an inactive student returns `STUDENT_NOT_FOUND`.
-4. The server then checks the device's classroom. There must be exactly one open session in that room, and the student must belong to that session's class and course. Otherwise the result is `NO_ACTIVE_SESSION`, `SESSION_CLOSED`, `STUDENT_NOT_ENROLLED`, `CLASSROOM_MISMATCH`, or `AMBIGUOUS_SESSION`. The course is never guessed.
+4. The server then checks the device's room. There must be exactly one open session in that room, including a session opened manually, and the student must belong to that session's class and course. Otherwise the result is `NO_ACTIVE_SESSION`, `SESSION_CLOSED`, `STUDENT_NOT_ENROLLED`, `CLASSROOM_MISMATCH`, or `AMBIGUOUS_SESSION`. The course is never guessed. Editing the timetable does not move a session that is already open.
 5. A passing scan opens a short verification session and returns `VERIFICATION_PENDING` plus a session id. The node, or the webcam page, submits one fresh image. The server compares it only with that student's templates.
 6. A match creates one attendance row for that student and that session and returns `FACE_VERIFIED`. The row keeps the original RFID time, plus the later verification time and the time the row was saved. Anything else returns a failure code and creates no attendance.
 7. A second successful check for the same student and the same session returns `ALREADY_MARKED`.
@@ -251,7 +257,7 @@ An optional serial reader can feed the same RFID service. Set `RFID_SERIAL_ENABL
 
 ## Development simulation setup
 
-The page is **Development Simulation** at `/dev/simulate`. The navigation link appears only when the signed-in user is allowed to see it. The API is `POST /api/v1/dev/rfid/simulate`. It uses the signed-in administrator and the same scan service as `POST /api/v1/device/rfid/scans`. It does not take a device API key and it rejects a student id. Attendance is created only by the existing face check, `POST /api/v1/verification/{session_id}/image`.
+The page is **Local testing** at `/dev/simulate`. The navigation link is always shown. The scan API is `POST /api/v1/dev/rfid/simulate`. It uses the signed-in administrator and the same scan service as `POST /api/v1/device/rfid/scans`. It does not take a device API key and it rejects a student id. Attendance is created only by the existing face check, `POST /api/v1/verification/{session_id}/image`.
 
 Do not overwrite `backend/.env`. If the flag is missing or false, the page says to add or change this line and restart:
 
@@ -271,9 +277,9 @@ Production ignores the flag and the route stays HTTP 404.
 8. On **Settings** (`/settings`), under **Staff account**, create a lecturer. Back on **Academics**, use **Assign lecturer** for that class and course. A lecturer cannot delete a department or any other faculty record.
 9. On **Classrooms** (`/classrooms`), **Add building** (a fictional name such as `DEMO North Hall`), then **Add room** and select that building.
 10. On **Devices** (`/devices`), **Create device**, choose that room, and leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key.
-11. On **Academics**, **Add timetable entry** for the course, class, teacher, and room. Then open **My classes** (`/teaching`) and press **Start attendance** on today's lesson, or **Open manual session** with a reason of at least 8 characters. Opening the session does not mark anyone present.
-12. Open **Development Simulation** (`/dev/simulate`). Select the device and the card, or type the UID. Press **Simulate RFID scan**. Read the server JSON. The student name is the one the server derived from the card.
-13. When the result is `VERIFICATION_PENDING`, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the session id. The result panel says whether attendance was saved. It is saved only when the code is `FACE_VERIFIED` and `attendance_created` is true.
+11. On **Academics**, **Add timetable entry** for the course, class, lecturer, and room when you want a weekly lesson. A manual test does not require that row.
+12. Open **Local testing** (`/dev/simulate`). Choose the class code, course, room, and date, write a reason, and press **Open manual session**. The page shows the open session, the class code, the course, the room, and the device assigned to that room. Opening the session does not mark anyone present. **My classes** (`/teaching`) can open the same kind of session; **Continue this session on Local testing** returns to the scan.
+13. On that page, select the device in the room and the card, or type the UID. Press **Simulate RFID scan**. The student name is the one the server derived from the card. When the result is waiting for a picture, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the verification session id. Attendance is saved only when the result says it matches and `attendance_created` is true. A mismatch says it does not match and saves nothing.
 
 The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Another `http` host is blocked by the browser. Closing the panel or leaving the page stops the camera tracks. If the browser denies the camera, or no camera is present, the page says so. If the API is down, the page says: "The server could not be reached. Check that the API is running, then try again."
 
@@ -310,7 +316,7 @@ Sample cards are `DEAD100A01`, `DEAD200B02`, and `DEAD300C03` for students `DEMO
 | Dashboard cannot reach the API | The API must be listening on port 8000, or `API_PROXY_TARGET` in `frontend/.env.local` must point at it |
 | Login or CSRF failure | Use the dashboard origin, not a cross-origin call. Sign in again. Do not call staff POST routes without `X-CSRF-Token` |
 | Port already in use | Stop the other Uvicorn or `npm run dev`, or you will talk to an old process |
-| Simulator page explains how to enable itself | Set `DEV_RFID_SIMULATION=true` in `backend/.env` and restart. If `ENVIRONMENT=production`, it stays off |
+| Local testing says to enable the simulator | Set `DEV_RFID_SIMULATION=true` in `backend/.env` and restart the API. If `ENVIRONMENT=production`, it stays off |
 | Camera permission denied or no camera | Allow the site camera, use localhost or HTTPS, and close other apps that hold the camera. The server will still reject a bad image with `CAMERA_ERROR`, `NO_FACE_DETECTED`, or `MULTIPLE_FACES_DETECTED` |
 | Hardware does not respond | This software does not open the Arduino or the ESP32 by itself. Follow the hardware document. A missing capture URL returns `CAMERA_ERROR` |
 

@@ -95,7 +95,7 @@ export default function DevicesPage() {
         <form onSubmit={create} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-2">
           <Field label="Device id"><TextInput dir="ltr" value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required /></Field>
           <Field label="Name"><TextInput value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
-          <Field label="Classroom">
+          <Field label="Room">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.classroom_id} onChange={(event) => setForm({ ...form, classroom_id: event.target.value })}>
               <option value="">Unassigned</option>
               {rooms.map((room) => <option key={room.id} dir="ltr" value={room.id}>{room.name}</option>)}
@@ -112,7 +112,7 @@ export default function DevicesPage() {
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Classroom</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Link</th><th /></tr>
+              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Room</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Link</th><th /></tr>
             </thead>
             <tbody>
               {rows.items.map((device) => (
@@ -175,7 +175,7 @@ export default function DevicesPage() {
         >
           <h2 className="md:col-span-2 font-semibold">Edit device</h2>
           <Field label="Name"><TextInput value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></Field>
-          <Field label="Classroom">
+          <Field label="Room">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.classroom_id} onChange={(event) => setEditing({ ...editing, classroom_id: event.target.value })}>
               <option value="">Unassigned</option>
               {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}

@@ -123,7 +123,8 @@ Recommended client timeouts: 10 seconds for scan and poll, 15 seconds for image 
 | `FACE_VERIFIED` | `Attendance OK` | yes, one row |
 | `ALREADY_MARKED` | `Already marked` | no new row |
 | `STUDENT_NOT_FOUND` | `Unknown card` | no |
-| `FACE_MISMATCH` | `Face mismatch` or `No face template` | no |
+| `FACE_MISMATCH` | `Face mismatch` | no |
+| `NO_FACE_TEMPLATE` | `No enrolled face` | no |
 | `NO_FACE_DETECTED` | `No face detected`, `Face too small`, or `Poor face image` | no |
 | `MULTIPLE_FACES_DETECTED` | `Multiple faces` | no |
 | `CAMERA_ERROR` | `Camera error`, `Invalid image`, `Image too large`, or `Camera not configured` | no |
@@ -135,7 +136,7 @@ Recommended client timeouts: 10 seconds for scan and poll, 15 seconds for image 
 | `CLASSROOM_MISMATCH` | `Wrong classroom` | no |
 | `AMBIGUOUS_SESSION` | `Ambiguous class` | no |
 
-`FACE_MISMATCH` means the face was compared with this card's student and did not match, or that student has no template. The server does not search other students.
+`FACE_MISMATCH` means a face was compared with this card's student and did not match. The server does not search other students. `NO_FACE_TEMPLATE` means that student has no enrolled face template, so there was nothing to compare. It is not a match and it does not create attendance.
 
 `SESSION_CLOSED` is also returned if the teacher ends the lesson while a face check is still pending. That check does not become a present row. `SESSION_EXPIRED` is different: it means the short verification window ran out.
 
@@ -159,7 +160,7 @@ Physical firmware must never decide that attendance succeeded on its own. Only `
 | `STUDENT_NOT_ENROLLED` | Server code `STUDENT_NOT_ENROLLED` | off | on for a few seconds | failure pattern |
 | `STUDENT_NOT_FOUND` | Server code `STUDENT_NOT_FOUND` | off | on for a few seconds | failure pattern |
 
-`FAILURE` covers `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `CAMERA_ERROR`, `SESSION_EXPIRED`, `DEVICE_ERROR`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, and any other completed code that is not `FACE_VERIFIED`. `ALREADY_MARKED` is not a new success and not a new attendance row: leave both LEDs off and use a short neutral beep. The named rows above are called out so the firmware can show a specific LCD string while still using the red lamp and the failure buzzer.
+`FAILURE` covers `FACE_MISMATCH`, `NO_FACE_TEMPLATE`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `CAMERA_ERROR`, `SESSION_EXPIRED`, `DEVICE_ERROR`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, and any other completed code that is not `FACE_VERIFIED`. `ALREADY_MARKED` is not a new success and not a new attendance row: leave both LEDs off and use a short neutral beep. The named rows above are called out so the firmware can show a specific LCD string while still using the red lamp and the failure buzzer.
 
 `NETWORK_ERROR` happens when the socket fails, DNS fails, or the HTTP client times out before a response arrives. Retry the same `event_id`. Do not store a local "present" mark. Do not light the green LED.
 
@@ -173,7 +174,7 @@ While a session is pending, leave both LEDs off so a late red or green lamp is n
 | `STUDENT_NOT_FOUND` | `display_message` | off | on for a few seconds | failure beep |
 | `STUDENT_NOT_ENROLLED` | `display_message` | off | on for a few seconds | failure beep |
 | `SESSION_CLOSED` | `display_message` | off | on for a few seconds | failure beep |
-| `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED` | `display_message` | off | on for a few seconds | failure beep |
+| `FACE_MISMATCH`, `NO_FACE_TEMPLATE`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED` | `display_message` | off | on for a few seconds | failure beep |
 | `CAMERA_ERROR`, `SESSION_EXPIRED`, `NO_ACTIVE_SESSION`, `CLASSROOM_MISMATCH`, `AMBIGUOUS_SESSION`, `DEVICE_ERROR` | `display_message` | off | on for a few seconds | failure beep |
 | `NETWORK_ERROR` (firmware only, no server code) | `Network error` | off | blink | failure beep |
 

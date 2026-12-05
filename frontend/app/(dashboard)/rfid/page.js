@@ -111,6 +111,7 @@ export default function RfidPage() {
               <tr>
                 <th className="px-3 py-2">UID</th>
                 <th className="px-3 py-2">Student</th>
+                <th className="px-3 py-2">Face</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2" />
               </tr>
@@ -120,6 +121,7 @@ export default function RfidPage() {
                 <tr key={card.id} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-mono" dir="ltr">{card.card_uid}</td>
                   <td className="px-3 py-2" dir="ltr">{card.student_number} · {card.student_name}</td>
+                  <td className="px-3 py-2">{card.face_enrolled ? "Enrolled face" : "No enrolled face"}</td>
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>

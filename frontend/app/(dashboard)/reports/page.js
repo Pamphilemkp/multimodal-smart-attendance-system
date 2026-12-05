@@ -62,11 +62,11 @@ export default function ReportsPage() {
         <Button type="submit" tone="quiet">Daily report</Button>
         <Button type="button" onClick={exportCsv}>Export CSV</Button>
       </form>
-      {daily && daily.classrooms.length === 0 && <Empty>No classrooms to report.</Empty>}
+      {daily && daily.classrooms.length === 0 && <Empty>No rooms to report.</Empty>}
       {daily && daily.classrooms.length > 0 && (
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-3 py-2">Classroom</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Manual</th></tr></thead>
+            <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-3 py-2">Room</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Manual</th></tr></thead>
             <tbody>
               {daily.classrooms.map((room) => (
                 <tr key={room.classroom_id} className="border-t border-slate-100">
