@@ -228,7 +228,7 @@ export default function StudentDetailPage() {
                 type="button"
                 tone="danger"
                 onClick={async () => {
-                  if (!window.confirm("Delete this student? This removes the record when no card, enrollment, or attendance still uses it.")) return;
+                  if (!window.confirm("Delete this student? This permanently removes the student and their card, enrollment, face template, and attendance.")) return;
                   setError("");
                   try {
                     await api(`/api/v1/students/${params.id}`, { method: "DELETE" });

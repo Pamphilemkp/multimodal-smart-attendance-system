@@ -83,7 +83,7 @@ export default function StudentsPage() {
   }
 
   async function remove(student) {
-    if (!window.confirm(`Delete ${student.first_name} ${student.last_name}? This removes the student when no card, enrollment, or attendance still uses the record.`)) return;
+    if (!window.confirm(`Delete ${student.first_name} ${student.last_name}? This permanently removes the student and their card, enrollment, face template, and attendance.`)) return;
     try {
       await api(`/api/v1/students/${student.id}`, { method: "DELETE" });
       setNotice("Student deleted.");

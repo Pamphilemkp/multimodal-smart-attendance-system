@@ -7,7 +7,7 @@ row is removed. It is not silently deactivated.
 
 from __future__ import annotations
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -200,23 +200,43 @@ def remove_classroom(db: Session, classroom_id: int, actor_id: int) -> None:
     _finish(db, row, actor_id, "classroom.deleted", "classroom", {"name": row.name}, "room")
 
 
+def _purge_student_owned_rows(db: Session, student_id: int) -> None:
+    """Remove rows that belong to this student so the student row can be deleted.
+
+    Courses, classes, rooms, and devices stay. Only this student's cards,
+    face templates, consent, verification attempts, attendance, enrollments,
+    class membership, and card history are removed.
+    """
+    card_ids = list(db.scalars(select(RFIDCard.id).where(RFIDCard.student_id == student_id)).all())
+    db.execute(delete(AttendanceRecord).where(AttendanceRecord.student_id == student_id))
+    db.execute(delete(VerificationSession).where(VerificationSession.student_id == student_id))
+    event_match = RfidCardEvent.student_id == student_id
+    if card_ids:
+        event_match = or_(event_match, RfidCardEvent.card_id.in_(card_ids))
+    db.execute(delete(RfidCardEvent).where(event_match))
+    db.execute(delete(FaceTemplate).where(FaceTemplate.student_id == student_id))
+    db.execute(delete(BiometricConsent).where(BiometricConsent.student_id == student_id))
+    db.execute(delete(RFIDCard).where(RFIDCard.student_id == student_id))
+    db.execute(delete(Enrollment).where(Enrollment.student_id == student_id))
+    db.execute(delete(StudentClassAssignment).where(StudentClassAssignment.student_id == student_id))
+    db.flush()
+
+
 def remove_student(db: Session, student_id: int, actor_id: int) -> None:
     row = db.get(Student, student_id)
     if row is None:
         raise AppError("Student not found", 404)
-    _guard(
+    student_number = row.student_number
+    _purge_student_owned_rows(db, row.id)
+    _finish(
         db,
+        row,
+        actor_id,
+        "student.deleted",
         "student",
-        select(RFIDCard.id).where(RFIDCard.student_id == row.id),
-        select(FaceTemplate.id).where(FaceTemplate.student_id == row.id),
-        select(BiometricConsent.id).where(BiometricConsent.student_id == row.id),
-        select(VerificationSession.id).where(VerificationSession.student_id == row.id),
-        select(AttendanceRecord.id).where(AttendanceRecord.student_id == row.id),
-        select(Enrollment.id).where(Enrollment.student_id == row.id),
-        select(StudentClassAssignment.id).where(StudentClassAssignment.student_id == row.id),
-        select(RfidCardEvent.id).where(RfidCardEvent.student_id == row.id),
+        {"student_number": student_number},
+        "student",
     )
-    _finish(db, row, actor_id, "student.deleted", "student", {"student_number": row.student_number}, "student")
 
 
 def remove_user(db: Session, user_id: int, actor: User) -> None:
