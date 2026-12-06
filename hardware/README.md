@@ -2,7 +2,7 @@
 
 This folder is for the electronics team. The server already identifies the student from the card UID, checks the open class and course, compares one face with that student's templates, and returns a result code. Firmware shows that result. It does not contain a second attendance implementation, and it must not decide that someone is present because a card was read.
 
-Nothing in this folder has been run on a board. The Arduino sketch was not compiled in this workspace unless the compile note in the project report says otherwise. The ESP32 sketches were not compiled. Do not treat pin numbers that this file marks as proposed as confirmed wiring.
+Nothing in this folder has been run on a board and none of the three sketches has been compiled (no Arduino toolchain was available). The backend side of every call is covered by automated tests. Do not treat pin numbers that this file marks as proposed as confirmed wiring.
 
 This is not an official Cyprus International University system.
 
@@ -15,16 +15,18 @@ RC522  --SPI-->  Arduino Uno  --serial SCAN line-->  ESP32-WROOM
                                                         v
                                                    school API
                                                         |
-ESP32-CAM  --fresh frame when asked, path unconfirmed--+
+ESP32-CAM  --UART: controller sends SNAP, camera returns JPEG-->  ESP32-WROOM
 ```
+
+The controller (not the camera) uploads the frame. The camera never talks to the server.
 
 1. The Arduino reads the MFRC522, normalizes the UID, and sends `SCAN <event_id> <UID>`. It debounces while that card stays in the field. It does not look up a student.
 2. The ESP32-WROOM keeps that event id, posts it to `POST /api/v1/device/rfid/scans`, and retries the same id if the network fails.
-3. When the server returns `VERIFICATION_PENDING`, the controller shows the waiting text. A picture is a separate step. The server compares it only with the student on that card.
+3. When the server returns `VERIFICATION_PENDING`, the controller shows the waiting text, sends `SNAP` to the ESP32-CAM, checks that the reply is a complete JPEG, and uploads it to `POST /api/v1/device/sessions/{session_id}/image` (up to 3 attempts, same frame). The server compares the face only with the student on that card.
 4. The controller lights the green lamp and plays the success beep only when `result_code` is `FACE_VERIFIED` and `attendance_created` is true.
 5. The room is the place name on the class. The device is assigned to that class. Firmware does not send a campus, building, or room record.
 
-The laptop page **Local testing** calls the same scan service. It is not a physical device. A device row marked simulation is the laptop stand-in and must not be treated as a connected terminal.
+The laptop page **Local testing** (`/dev/simulate`) sends the same requests to the same `/api/v1/device/...` routes, authenticated by the administrator session plus the header `X-Simulated-Device: <device_id>` instead of a device key. That is accepted only for a device marked **simulation**, only for an administrator, and never when `ENVIRONMENT=production`. It is not a physical device. It does not move `last_seen_at` or `last_heartbeat_at`, so a simulation device never looks online.
 
 ## Power and the RC522
 
@@ -41,6 +43,24 @@ The laptop page **Local testing** calls the same scan service. It is not a physi
 
 The MFRC522 is a 3.3 V part. The Uno's SPI and reset pins are 5 V logic. Connecting those signal pins directly is not safe until someone measures the breakout and confirms its level shifting. This repository does not make that claim.
 
+## ESP32-WROOM controller wiring (TO BE CONFIRMED)
+
+None of these pins has been verified against real boards. They are the values `controller.ino` assumes. Change the constants at the top of the sketch if the real wiring differs.
+
+| Function | ESP32-WROOM GPIO | Status |
+| --- | --- | --- |
+| Reader link RX (Arduino TX in) | 16 | assumed in the original sketch, unconfirmed |
+| Reader link TX (to Arduino RX) | 17 | assumed in the original sketch, unconfirmed |
+| Camera link RX (ESP32-CAM U0T in) | 32 | PROPOSAL, TO BE CONFIRMED |
+| Camera link TX (to ESP32-CAM U0R) | 33 | PROPOSAL, TO BE CONFIRMED |
+| Green LED | 25 | assumed, unconfirmed |
+| Red LED | 26 | assumed, unconfirmed |
+| Buzzer | 27 | assumed, unconfirmed |
+| Character LCD | not implemented | model and pins unknown. The sketch prints `display_message` to the USB serial monitor only |
+| Common ground between all three boards | GND | required |
+
+**Voltage.** The Uno is 5 V logic and the ESP32 is 3.3 V. The Uno TX line into the ESP32 needs a divider (for example 1 kΩ / 2 kΩ) or a level shifter. The ESP32 TX into the Uno RX is normally read correctly as high by a 5 V Uno but check on the bench. The MFRC522 is 3.3 V only. Never power it from 5 V. Check the ESP32-CAM supply requirement in its datasheet; many modules brown out on a weak USB supply when the radio and camera run together.
+
 ## What is confirmed, proposed, and unknown
 
 | Item | Status |
@@ -49,8 +69,10 @@ The MFRC522 is a 3.3 V part. The Uno's SPI and reset pins are 5 V logic. Connect
 | Serial `SCAN <event_id> <UID>` and `ACK <event_id>` | Defined here for the controller. Not run on a board. |
 | HTTP body `device_id`, `event_id`, `card_uid` and header `X-Device-Key` | Implemented on the server. |
 | Green only for `FACE_VERIFIED` with `attendance_created` true | Required firmware rule. Not tried on lamps. |
-| ESP32-CAM URL, including `/capture` | Unknown. Do not assume `/capture`. |
-| ESP32-CAM to ESP32-WROOM UART pins | Proposed only. Not confirmed. |
+| ESP32-CAM serving `/capture` over HTTP | Unknown. Do not assume it. The tested path is UART `SNAP` plus controller upload. |
+| ESP32-CAM to ESP32-WROOM UART pins | Proposed only (GPIO 32/33 on the controller). Not confirmed. |
+| Camera `Serial` (UART0) at 115200 | The ESP32-CAM prints a boot log on the same UART. The controller discards anything that is not a `JPEG <n>` header, but a garbled boot line right after reset can cost one capture. Not run on hardware. |
+| Heartbeat `POST /api/v1/device/heartbeat` | Implemented on the server and tested over real HTTP. Controller sends it every 30 s. Not run on a board. |
 | Character LCD model and its pins | Unknown. The server sends a short `display_message`. |
 | LED and buzzer pins in the controller sketch | Placeholders. Unconfirmed. |
 | Whether a 5 V supply is allowed on the camera board | Unknown until the board datasheet is checked. |
@@ -103,11 +125,25 @@ A known active card for an active student who is in the open class and enrolled 
 
 Dummy bodies are in [examples/](examples/).
 
+### Heartbeat
+
+`POST /api/v1/device/heartbeat` with body `{}` and the device key. Reply `{"recorded": true, ...}`. This is the only thing that moves `last_heartbeat_at`, which the System diagnostics page uses to say whether a physical device has been heard from recently. A simulation device never moves it.
+
 ### Poll
 
 `GET /api/v1/device/sessions/{session_id}` with the same key.
 
 Use `state` (`pending` or `completed`), `expires_at`, `image_required`, `result_code`, and `attendance_created`. Poll about every 500 ms. Stop when `state` is `completed`. A session id from another device is HTTP 404.
+
+### Camera link (ESP32-WROOM to ESP32-CAM), UART1
+
+```text
+controller -> camera:  SNAP\n
+camera -> controller:  JPEG <byte_count>\n<byte_count raw bytes>\nEND\n     success
+camera -> controller:  CAMERA_ERROR\n                                        failure
+```
+
+The controller accepts a frame only if the byte count is within its RAM guard (60000 bytes), the data starts `FF D8` and ends `FF D9`, and every byte arrives before the timeout. Anything else is treated as `CAMERA_ERROR` and nothing is uploaded or stored. The sketch uploads the bytes with the multipart file name `frame.jpg`. The server rejects an upload whose file name does not end in `.jpg`, `.jpeg` or `.png`, so do not change that name.
 
 ### Picture
 
@@ -161,6 +197,37 @@ The LCD part number is unknown. `display_message` is short enough for one 16-cha
 - `last_seen_at` moves when a device call with that key succeeds. A row that merely exists is not online. The laptop simulator does not move `last_seen_at`.
 - The pair `(device, event_id)` is idempotent. Reusing the id returns the original scan result and cannot insert a second attendance row.
 - One student can have one attendance row for an open session. A later tap with a new event id returns `ALREADY_MARKED`.
+
+## Installing and flashing (Arduino IDE)
+
+Not performed in the build environment. Steps for the electronics team:
+
+1. Install Arduino IDE 2.x. Add the ESP32 board package (Espressif) through Boards Manager. Note the version you use and record it in the testing checklist.
+2. Arduino Uno reader: install the `MFRC522` library, open `arduino-rfid/rfid_reader.ino`, select Arduino Uno, upload.
+3. ESP32-CAM: open `esp32-camera/camera_node.ino`, select the AI Thinker ESP32-CAM board, put GPIO0 to GND to enter download mode, upload, remove the jumper, reset.
+4. ESP32-WROOM controller: copy `esp32-controller/config.example.h` to `config.h`, fill in Wi-Fi, `SERVER_BASE`, `DEVICE_ID`, and the device key shown once on the Devices page. Open `controller.ino`, select the ESP32 Dev Module, upload. `config.h` is gitignored.
+5. In the dashboard create the device as **Physical device**, assign it to the class, and copy the key.
+
+## Bench checklist
+
+Mark each line as you test it. Nothing below has been run on hardware by the authors.
+
+| # | Step | Expected | Status |
+| --- | --- | --- | --- |
+| 1 | Reader sketch compiles | no errors | NOT TESTED |
+| 2 | Camera sketch compiles | no errors | NOT TESTED |
+| 3 | Controller sketch compiles | no errors | NOT TESTED |
+| 4 | Card tapped, serial monitor on reader | `SCAN <id> <UID>` repeats until `ACK` | NOT TESTED |
+| 5 | Controller heartbeat | device shows a recent heartbeat on System diagnostics | NOT TESTED |
+| 6 | Camera `SNAP` from the serial monitor | `JPEG n`, bytes, `END` | NOT TESTED |
+| 7 | Known card, enrolled student, correct face | green lamp and success beep, one attendance row | NOT TESTED |
+| 8 | Unknown card | red lamp, `Unknown card` | NOT TESTED |
+| 9 | Wrong face | red lamp, `Face mismatch`, no row | NOT TESTED |
+| 10 | Unplug Wi-Fi mid-scan, then restore | same `event_id` retried, at most one row | NOT TESTED |
+| 11 | Cover the camera | `Camera error`, no row | NOT TESTED |
+| 12 | Tap the same card twice | second tap `Already marked`, neutral beep | NOT TESTED |
+
+What the software side proves without a board: `backend/tests/test_firmware_contract.py` rebuilds the exact scan, heartbeat and multipart upload requests the controller sketch is written to send, and checks the replies the sketch parses. That shows the backend accepts those bytes. It does not show the sketch compiles.
 
 ## Files
 

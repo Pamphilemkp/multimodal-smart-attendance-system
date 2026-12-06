@@ -333,3 +333,16 @@ Do not paste real secrets into issues, screenshots, or chat.
 - [docs/privacy-and-security.md](docs/privacy-and-security.md)
 - [docs/testing-plan.md](docs/testing-plan.md)
 - [docs/implementation-report.md](docs/implementation-report.md)
+
+
+## Verification, demo data and diagnostics
+
+```bash
+cd backend && python -m pytest                       # backend suite
+cd backend && python -m tools.run_scenarios          # ten scenarios on a throw-away DB (simulated recognition)
+cd backend && python -m app.demo init                # isolated demo database; `status`, `reset --yes`
+cd backend && python -m app.scripts.backup_db backup # online SQLite backup
+cd frontend && node e2e/run.mjs                      # Playwright browser tests (see docs/final-testing-guide.md)
+```
+
+The laptop simulator now uses the same device routes as the hardware. Admin page **System diagnostics** shows database, migration, index, recognizer and device health. Read `docs/final-system-audit.md`, `docs/database-integrity.md`, `docs/final-testing-guide.md`, `docs/production-readiness.md` and `hardware/README.md`. Hardware sketches are not compiled or run on boards.

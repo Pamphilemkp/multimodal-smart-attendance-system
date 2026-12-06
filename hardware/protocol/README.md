@@ -30,7 +30,21 @@ The optional PC serial adapter is a different line, `RFID:<uid>`, and it is not 
 
 `GET /api/v1/device/sessions/{session_id}` with the same key. Stop when `state` is `completed`. `image_required` is true only while a picture is still required.
 
-The picture, when the camera path is real, is `POST /api/v1/device/sessions/{session_id}/image` with multipart field `image`. Do not assume the ESP32-CAM serves `/capture`.
+## Controller to camera (UART1)
+
+```text
+controller -> camera:  SNAP\n
+camera -> controller:  JPEG <byte_count>\n<raw bytes>\nEND\n
+camera -> controller:  CAMERA_ERROR\n
+```
+
+The controller rejects the frame unless it starts `FF D8`, ends `FF D9`, has exactly `byte_count` bytes, and is at most 60000 bytes. It then uploads it with `POST /api/v1/device/sessions/{session_id}/image`, multipart field `image`, file name `frame.jpg` (the server requires a `.jpg`, `.jpeg` or `.png` name). Up to 3 attempts with the same frame; the server returns the stored result for a session that already completed. Do not assume the ESP32-CAM serves `/capture`.
+
+## Heartbeat
+
+`POST /api/v1/device/heartbeat`, body `{}`, header `X-Device-Key`, every 30 s while idle.
+
+Status: the backend side is tested over real HTTP. The sketches are not compiled or run on boards.
 
 ## Result to lamps and buzzer
 

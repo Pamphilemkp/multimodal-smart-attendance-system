@@ -344,6 +344,7 @@ try {
     } catch {}
   }
   rmSync(tmp, { recursive: true, force: true });
+  rmSync(path.join(frontendDir, ".next-e2e"), { recursive: true, force: true });
 }
 const failed = results.filter((item) => item.status === "FAIL").length;
 console.log(`\n${results.length - failed} passed, ${failed} failed${failure ? ", run aborted" : ""}`);
