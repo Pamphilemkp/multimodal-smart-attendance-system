@@ -345,10 +345,69 @@ def test_enrolled_student_program_is_named_when_the_session_has_none(client, adm
     _join(client, bare["id"], school_class["id"], course["id"])
     unclear = _simulate(client, "FFFF6666", "prog-none", device["device_id"])
     assert unclear.status_code == 200, unclear.text
-    assert unclear.json()["result_code"] == "AMBIGUOUS_SESSION"
-    assert "no single program" in unclear.json()["display_message"].lower()
+    assert unclear.json()["result_code"] == "VERIFICATION_PENDING"
+    assert "no single program" not in unclear.json()["display_message"].lower()
     assert unclear.json()["program_name"] is None
     assert unclear.json()["program_name"] != "Program B"
     assert unclear.json()["attendance_created"] is False
-    assert unclear.json()["session_id"] is None
+    assert unclear.json()["session_id"] is not None
     assert attendance_count() == 1
+
+
+def test_open_class_without_a_program_accepts_an_enrolled_student(client, admin):
+    """The screen the user hit: no program on the course or class, two programs exist, card in that room."""
+    department = _department(client)
+    program_b = _program(client, department["id"], "Program B")
+    program_a = _program(client, department["id"], "Program A")
+    school_class, device = _class_with_room(client, "ST103", "ST 103")
+    course = _course(client, "HISTORY OF CIVILIZATION")
+    assert course["program_id"] is None
+    assert school_class["program_id"] is None
+    student = _person(client, "112037", department["id"], program_a["id"])
+    assert _card(client, student["id"], "1113").status_code == 201
+    image = make_tagged_png("embed:JULES")
+    face = post(
+        client,
+        f"/api/v1/students/{student['id']}/face/enroll",
+        files={"image": ("face.png", image, "image/png")},
+        data={"consent_acknowledged": "true"},
+    )
+    assert face.status_code == 201, face.text
+    assert post(client, f"/api/v1/school-classes/{school_class['id']}/students", json={"student_id": student["id"]}).status_code == 201
+    opened = _open(client, course["id"], school_class["id"])
+    assert opened["program_name"] is None
+    assert "no single program" not in (opened.get("program_note") or "").lower()
+    held = _simulate(client, "1113", "st103-class-only", device["device_id"])
+    assert held.status_code == 200, held.text
+    assert held.json()["result_code"] == "STUDENT_NOT_ENROLLED"
+    assert held.json()["result_code"] != "AMBIGUOUS_SESSION"
+    assert "ST103" in held.json()["display_message"]
+    assert "HISTORY OF CIVILIZATION" in held.json()["display_message"]
+    assert held.json()["enrolled"] is False
+    assert held.json()["attendance_created"] is False
+
+    _join_course = post(
+        client,
+        f"/api/v1/courses/{course['id']}/enrollments",
+        json={"student_id": student["id"], "school_class_id": school_class["id"]},
+    )
+    assert _join_course.status_code == 201, _join_course.text
+    scanned = _simulate(client, "1113", "st103-enrolled", device["device_id"])
+    assert scanned.status_code == 200, scanned.text
+    assert scanned.json()["result_code"] == "VERIFICATION_PENDING"
+    assert scanned.json()["program_name"] == "Program A"
+    assert scanned.json()["program_name"] != "Program B"
+    assert scanned.json()["enrolled"] is True
+    assert scanned.json()["school_class_code"] == "ST103"
+    assert scanned.json()["room_name"] == "ST 103"
+    assert scanned.json()["attendance_created"] is False
+    matched = post(
+        client,
+        f"/api/v1/verification/{scanned.json()['session_id']}/image",
+        files={"image": ("frame.jpg", make_tagged_png("probe:JULES"), "image/jpeg")},
+    )
+    assert matched.status_code == 200, matched.text
+    assert matched.json()["result_code"] == "FACE_VERIFIED"
+    assert matched.json()["attendance_created"] is True
+    assert attendance_count() == 1
+    assert program_a["id"] != program_b["id"]

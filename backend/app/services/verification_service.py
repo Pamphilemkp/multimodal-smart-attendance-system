@@ -49,7 +49,7 @@ from app.models import (
 from app.recognition.base import TemplateView
 from app.recognition.factory import get_recognition_adapter
 from app.schemas.dto import DeviceStatusOut
-from app.services.academic import NO_SINGLE_PROGRAM, resolve_session_program, student_matches_session
+from app.services.academic import resolve_session_program, student_matches_session
 from app.services.face_service import has_enrolled_face
 from app.services.audit import write_audit
 from app.services.runtime import get_runtime
@@ -135,23 +135,11 @@ def process_scan(
     course = db.get(Course, academic.course_id)
     school_class = db.get(SchoolClass, academic.school_class_id)
     enrolled = student_matches_session(db, student.id, academic.course_id, academic.school_class_id)
-    resolution = resolve_session_program(db, course, school_class, student, enrolled)
-    if resolution.ambiguous:
-        return _store(
-            db,
-            event,
-            _status(AMBIGUOUS_SESSION, NO_SINGLE_PROGRAM, scanned_at),
-            actor_user_id,
-            source,
-            uid,
-            student.id,
-            academic.id,
-        )
     if not enrolled:
         return _store(
             db,
             event,
-            _status(STUDENT_NOT_ENROLLED, "Not enrolled", scanned_at),
+            _status(STUDENT_NOT_ENROLLED, _enrollment_message(school_class, course), scanned_at),
             actor_user_id,
             source,
             uid,
@@ -367,12 +355,8 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
     enrolled = student_matches_session(db, session.student_id, academic.course_id, academic.school_class_id)
     course = db.get(Course, academic.course_id)
     school_class = db.get(SchoolClass, academic.school_class_id)
-    pupil = db.get(Student, session.student_id)
-    resolution = resolve_session_program(db, course, school_class, pupil, enrolled)
-    if resolution.ambiguous:
-        return _complete(db, session, AMBIGUOUS_SESSION, NO_SINGLE_PROGRAM, score=score)
     if not enrolled:
-        return _complete(db, session, STUDENT_NOT_ENROLLED, "Not enrolled", score=score)
+        return _complete(db, session, STUDENT_NOT_ENROLLED, _enrollment_message(school_class, course), score=score)
     official = as_utc(session.rfid_scanned_at) or as_utc(session.created_at) or utcnow()
     verified_at = utcnow()
     runtime = get_runtime(db)
@@ -554,6 +538,12 @@ def _from_session(db: Session, session: VerificationSession) -> DeviceStatusOut:
     device = db.get(DeviceNode, session.device_node_id)
     pending = status == "pending" and code == VERIFICATION_PENDING and not _expired(session)
     return _apply_context(base, _context(db, device, student, academic), pending=pending)
+
+
+def _enrollment_message(school_class: SchoolClass | None, course: Course | None) -> str:
+    class_code = school_class.code if school_class is not None else "this class"
+    course_name = course.name if course is not None else "this course"
+    return f"Not enrolled in {class_code} for {course_name}"
 
 
 def _status(code: str, message: str, scanned_at=None) -> DeviceStatusOut:

@@ -645,7 +645,7 @@ function LinkTable({ columns, rows, empty, onEdit, onRemove, noun }) {
 }
 
 function AssignmentDesk({ data, onChanged, setError, setNotice }) {
-  const [member, setMember] = useState({ id: null, school_class_id: "", student_id: "" });
+  const [member, setMember] = useState({ id: null, school_class_id: "", student_id: "", course_id: "" });
   const [enrollment, setEnrollment] = useState({ id: null, course_id: "", school_class_id: "", student_id: "" });
   const [teacher, setTeacher] = useState({ user_id: "", school_class_id: "", course_id: "" });
   const [classEdit, setClassEdit] = useState(null);
@@ -667,7 +667,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
   return (
     <div className="space-y-4">
       <form
-        className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3"
+        className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4"
         onSubmit={async (event) => {
           event.preventDefault();
           const body = member.id
@@ -676,13 +676,23 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           const path = member.id
             ? `/api/v1/student-class-assignments/${member.id}`
             : `/api/v1/school-classes/${member.school_class_id}/students`;
-          const ok = await save(path, member.id ? "PATCH" : "POST", body, member.id ? "Class membership updated." : "Student added to the class.");
-          if (ok) setMember({ id: null, school_class_id: "", student_id: "" });
+          const added = await save(path, member.id ? "PATCH" : "POST", body, member.id ? "Class membership updated." : "Student added to the class.");
+          if (!added) return;
+          if (member.course_id) {
+            const enrolled = await save(
+              `/api/v1/courses/${member.course_id}/enrollments`,
+              "POST",
+              { student_id: Number(member.student_id), school_class_id: Number(member.school_class_id) },
+              "Student added to the class and enrolled in the course.",
+            );
+            if (!enrolled) return;
+          }
+          setMember({ id: null, school_class_id: "", student_id: "", course_id: "" });
         }}
       >
         <div className="md:col-span-3">
-          <h2 className="font-semibold">{member.id ? "Edit class membership" : "Class membership"}</h2>
-          <p className="mt-1 text-xs text-slate-500">This is the teaching group, such as cu111 or st202. The student&apos;s department is set on the student record.</p>
+          <h2 className="font-semibold">{member.id ? "Edit class membership" : "Class and course"}</h2>
+          <p className="mt-1 text-xs text-slate-500">A scan only accepts a student who is in the open class and enrolled in that course for the same class. Choose the course here so both are saved together.</p>
         </div>
         <Field label="Class">
           <SelectInput value={member.school_class_id} onChange={(event) => setMember({ ...member, school_class_id: event.target.value })} required>
@@ -696,9 +706,15 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
             {rowsForSelect(data.students, member.student_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : personLabel(data.students, item.id)}</option>)}
           </SelectInput>
         </Field>
+        <Field label="Course">
+          <SelectInput value={member.course_id} onChange={(event) => setMember({ ...member, course_id: event.target.value })} required={!member.id}>
+            <option value="">{member.id ? "Leave unchanged" : "Select"}</option>
+            {rowsForSelect(data.courses, member.course_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : subjectLabel(item)}</option>)}
+          </SelectInput>
+        </Field>
         <div className="flex items-end gap-2">
-          <Button type="submit">{member.id ? "Save changes" : "Add to class"}</Button>
-          {member.id ? <Button type="button" tone="quiet" onClick={() => setMember({ id: null, school_class_id: "", student_id: "" })}>Cancel</Button> : null}
+          <Button type="submit">{member.id ? "Save changes" : "Add to class and course"}</Button>
+          {member.id ? <Button type="button" tone="quiet" onClick={() => setMember({ id: null, school_class_id: "", student_id: "", course_id: "" })}>Cancel</Button> : null}
         </div>
       </form>
       <LinkTable

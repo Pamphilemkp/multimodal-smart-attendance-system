@@ -30,9 +30,7 @@ from app.models import (
     User,
 )
 
-NO_SINGLE_PROGRAM = "Course has no single program"
 STUDENT_PROGRAM_NOTE = "Program taken from the enrolled student because this course and class have no program."
-SESSION_PROGRAM_NOTE = "The scan uses the enrolled student's program when the course and class have none."
 from app.services.audit import write_audit
 from app.services.listing import paginate
 from app.services.structure import require_active
@@ -779,12 +777,10 @@ def resolve_session_program(
 ) -> ProgramResolution:
     """Pick the program for an open session. Never the first program row in the table.
 
-    A program saved on the course, the class, or the enrolled student is enough.
-    The course is used when it matches the class, or when the class has none.
-    When those two differ, the class program is used so the scan can continue.
-    The enrolled student's program is used when neither record has one.
-    The scan is ambiguous only when the student is enrolled, none of those three
-    records has a program, and more than one program exists.
+    A missing program does not reject the scan. The course is used when it
+    matches the class, or when the class has none. When those two differ, the
+    class program is used. The student's program is used when neither record
+    has one. Other programs in the database are ignored.
     """
     course_program = _linked_program(db, course.program_id if course is not None else None)
     class_program = _linked_program(db, school_class.program_id if school_class is not None else None)
@@ -794,21 +790,12 @@ def resolve_session_program(
         return ProgramResolution(class_program.id, class_program.name, None, False)
     if course_program is not None:
         return ProgramResolution(course_program.id, course_program.name, None, False)
-    if student is not None and enrolled:
+    if student is not None:
         student_program = _linked_program(db, student.program_id)
         if student_program is not None:
-            return ProgramResolution(student_program.id, student_program.name, STUDENT_PROGRAM_NOTE, False)
-        # Several programs exist and this session names none of them. Do not pick the first row.
-        if _program_count(db) > 1:
-            return ProgramResolution(None, None, NO_SINGLE_PROGRAM, True)
-        return ProgramResolution(None, None, None, False)
-    if student is None:
-        return ProgramResolution(None, None, SESSION_PROGRAM_NOTE, False)
+            note = STUDENT_PROGRAM_NOTE if enrolled else None
+            return ProgramResolution(student_program.id, student_program.name, note, False)
     return ProgramResolution(None, None, None, False)
-
-
-def _program_count(db: Session) -> int:
-    return int(db.scalar(select(func.count()).select_from(Program)) or 0)
 
 
 def student_matches_session(db: Session, student_id: int, course_id: int, school_class_id: int) -> bool:

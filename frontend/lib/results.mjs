@@ -11,7 +11,7 @@ export const RESULT_HELP = {
   ALREADY_MARKED: "This student is already marked for this session. A second attendance row was not saved.",
   DEVICE_ERROR: "The device or the recognition service could not complete the check. Attendance was not saved.",
   NO_ACTIVE_SESSION: "No attendance session is open in this device's room. Attendance was not saved.",
-  STUDENT_NOT_ENROLLED: "This student is not enrolled in the open class and course. Attendance was not saved.",
+  STUDENT_NOT_ENROLLED: "This student is not enrolled in the open class for this course. On Academics, add the student to that class and enroll them in that course for the same class. Attendance was not saved.",
   SESSION_CLOSED: "The attendance session is closed. Attendance was not saved.",
   CLASSROOM_MISMATCH: "The device is not in the session's room. Attendance was not saved.",
   AMBIGUOUS_SESSION: "More than one session is open in this room, so the course was not guessed. Attendance was not saved.",
