@@ -24,6 +24,9 @@ export function explainResult(code, displayMessage) {
   if (code === "NO_FACE_DETECTED" && displayMessage && !/no face detected/i.test(String(displayMessage))) {
     return `${displayMessage}. Attendance was not saved.`;
   }
+  if (code === "AMBIGUOUS_SESSION" && /program/i.test(String(displayMessage || ""))) {
+    return `${displayMessage}. Attendance was not saved.`;
+  }
   if (RESULT_HELP[code]) return RESULT_HELP[code];
   if (displayMessage && displayMessage !== code) return String(displayMessage);
   return "The check finished without saving attendance.";

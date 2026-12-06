@@ -49,7 +49,7 @@ from app.models import (
 from app.recognition.base import TemplateView
 from app.recognition.factory import get_recognition_adapter
 from app.schemas.dto import DeviceStatusOut
-from app.services.academic import student_matches_session
+from app.services.academic import NO_SINGLE_PROGRAM, resolve_session_program, student_matches_session
 from app.services.face_service import has_enrolled_face
 from app.services.audit import write_audit
 from app.services.runtime import get_runtime
@@ -132,7 +132,22 @@ def process_scan(
             student.id,
             academic.id,
         )
-    if not student_matches_session(db, student.id, academic.course_id, academic.school_class_id):
+    course = db.get(Course, academic.course_id)
+    school_class = db.get(SchoolClass, academic.school_class_id)
+    enrolled = student_matches_session(db, student.id, academic.course_id, academic.school_class_id)
+    resolution = resolve_session_program(db, course, school_class, student, enrolled)
+    if resolution.ambiguous:
+        return _store(
+            db,
+            event,
+            _status(AMBIGUOUS_SESSION, NO_SINGLE_PROGRAM, scanned_at),
+            actor_user_id,
+            source,
+            uid,
+            student.id,
+            academic.id,
+        )
+    if not enrolled:
         return _store(
             db,
             event,
@@ -349,7 +364,14 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
         return _complete(db, session, SESSION_CLOSED, "Session closed", score=score)
     if academic.classroom_id != device.classroom_id:
         return _complete(db, session, CLASSROOM_MISMATCH, "Wrong classroom", score=score)
-    if not student_matches_session(db, session.student_id, academic.course_id, academic.school_class_id):
+    enrolled = student_matches_session(db, session.student_id, academic.course_id, academic.school_class_id)
+    course = db.get(Course, academic.course_id)
+    school_class = db.get(SchoolClass, academic.school_class_id)
+    pupil = db.get(Student, session.student_id)
+    resolution = resolve_session_program(db, course, school_class, pupil, enrolled)
+    if resolution.ambiguous:
+        return _complete(db, session, AMBIGUOUS_SESSION, NO_SINGLE_PROGRAM, score=score)
+    if not enrolled:
         return _complete(db, session, STUDENT_NOT_ENROLLED, "Not enrolled", score=score)
     official = as_utc(session.rfid_scanned_at) or as_utc(session.created_at) or utcnow()
     verified_at = utcnow()
@@ -479,8 +501,16 @@ def _place(db: Session, device: DeviceNode | None, academic: AttendanceSession |
 
 def _context(db: Session, device: DeviceNode | None, student: Student | None, academic: AttendanceSession | None) -> dict:
     enrolled = None
-    if student is not None and academic is not None:
-        enrolled = bool(student_matches_session(db, student.id, academic.course_id, academic.school_class_id))
+    program_name = None
+    program_note = None
+    if academic is not None:
+        if student is not None:
+            enrolled = bool(student_matches_session(db, student.id, academic.course_id, academic.school_class_id))
+        course = db.get(Course, academic.course_id)
+        school_class = db.get(SchoolClass, academic.school_class_id)
+        resolution = resolve_session_program(db, course, school_class, student, enrolled)
+        program_name = resolution.program_name
+        program_note = resolution.program_note
     class_code, course_name, room_name = _place(db, device, academic)
     name = f"{student.first_name} {student.last_name}".strip() if student else None
     return {
@@ -490,6 +520,8 @@ def _context(db: Session, device: DeviceNode | None, student: Student | None, ac
         "school_class_code": class_code,
         "course_name": course_name,
         "room_name": room_name,
+        "program_name": program_name,
+        "program_note": program_note,
         "face_enrolled": has_enrolled_face(db, student.id) if student is not None else None,
     }
 

@@ -13,6 +13,11 @@ test("a missing template is not described as a mismatch", () => {
   assert.doesNotMatch(explainResult("NO_FACE_TEMPLATE", "No enrolled face"), /does not match/);
 });
 
+test("a course with no single program is named in the result", () => {
+  assert.match(explainResult("AMBIGUOUS_SESSION", "Course has no single program"), /no single program/i);
+  assert.match(explainResult("AMBIGUOUS_SESSION", "Ambiguous class"), /More than one session is open/);
+});
+
 test("the other scan results stay in words", () => {
   assert.match(explainResult("NO_FACE_DETECTED", "No face detected"), /No face was found/);
   assert.match(explainResult("NO_FACE_DETECTED", "Face too small"), /Face too small/);

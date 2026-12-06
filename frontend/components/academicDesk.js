@@ -158,25 +158,28 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
         {visible.map((field) => {
           const options = field.optionsFor ? field.optionsFor(form) : field.options;
           return (
-            <Field key={field.key} label={field.label}>
-              {field.type === "select" ? (
-                <SelectInput value={form[field.key] ?? ""} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} required={field.required}>
-                  {!field.required && <option value="">Select</option>}
-                  {field.required && <option value="">Select</option>}
-                  {(options || []).map(([value, label]) => (
-                    <option key={`${field.key}-${value}`} value={value}>{label}</option>
-                  ))}
-                </SelectInput>
-              ) : (
-                <TextInput
-                  dir="ltr"
-                  type={field.type || "text"}
-                  value={form[field.key] ?? ""}
-                  onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
-                  required={field.required}
-                />
-              )}
-            </Field>
+            <div key={field.key} className={field.wide ? "md:col-span-3" : undefined}>
+              <Field label={field.label} hint={field.hint}>
+                {field.type === "select" ? (
+                  <SelectInput value={form[field.key] ?? ""} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} required={field.required}>
+                    {!field.required && <option value="">Select</option>}
+                    {field.required && <option value="">Select</option>}
+                    {(options || []).map(([value, label]) => (
+                      <option key={`${field.key}-${value}`} value={value}>{label}</option>
+                    ))}
+                  </SelectInput>
+                ) : (
+                  <TextInput
+                    dir="ltr"
+                    type={field.type || "text"}
+                    value={form[field.key] ?? ""}
+                    onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
+                    required={field.required}
+                    placeholder={field.placeholder}
+                  />
+                )}
+              </Field>
+            </div>
           );
         })}
         <div className="flex items-end gap-2">
@@ -493,7 +496,14 @@ export function AcademicDesk() {
           fields={[
             { key: "code", label: "Class code", required: true },
             { key: "name", label: "Name", required: true },
-            { key: "room_name", label: "Room", optional: true },
+            {
+              key: "room_name",
+              label: "Room",
+              optional: true,
+              wide: true,
+              placeholder: "Lab 2",
+              hint: "Where this class meets, for example Lab 2",
+            },
             {
               key: "program_id",
               label: "Program",
@@ -969,7 +979,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Class">
           <SelectInput value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}{item.room_name ? ` · Room ${item.room_name}` : ""}</option>)}
           </SelectInput>
         </Field>
         <Field label="Lecturer">

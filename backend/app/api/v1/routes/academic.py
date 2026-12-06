@@ -356,7 +356,8 @@ def teaching_today(user: User = Depends(get_current_user), db: Session = Depends
 
         course = db.get(Course, entry.course_id)
         school_class = db.get(SchoolClass, entry.school_class_id)
-        room = db.get(Classroom, entry.classroom_id)
+        room_id = school_class.classroom_id if school_class is not None and school_class.classroom_id is not None else entry.classroom_id
+        room = db.get(Classroom, room_id)
         teacher = db.get(User, entry.teacher_user_id)
         return {
             "id": entry.id,
@@ -368,7 +369,7 @@ def teaching_today(user: User = Depends(get_current_user), db: Session = Depends
             "school_class_name": school_class.name if school_class else "",
             "teacher_user_id": entry.teacher_user_id,
             "teacher_name": teacher.full_name if teacher else "",
-            "classroom_id": entry.classroom_id,
+            "classroom_id": room_id,
             "classroom_code": room.code if room else "",
             "classroom_name": room.name if room else "",
             "day_of_week": entry.day_of_week,

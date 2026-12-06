@@ -475,6 +475,8 @@ class DeviceStatusOut(BaseModel):
     school_class_code: str | None = None
     course_name: str | None = None
     room_name: str | None = None
+    program_name: str | None = None
+    program_note: str | None = None
     face_verification_required: bool = False
     image_required: bool = False
     face_enrolled: bool | None = None
@@ -1090,6 +1092,9 @@ class AttendanceSessionOut(BaseModel):
     classroom_id: int
     classroom_code: str | None = None
     classroom_name: str
+    program_id: int | None = None
+    program_name: str | None = None
+    program_note: str | None = None
     room_devices: list[RoomDeviceOut] = []
     timetable_entry_id: int | None
     session_date: date

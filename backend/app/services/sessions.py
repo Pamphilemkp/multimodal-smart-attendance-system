@@ -23,7 +23,7 @@ from app.models import (
     User,
     VerificationSession,
 )
-from app.services.academic import require_session_manager, visible_class_ids
+from app.services.academic import require_session_manager, resolve_session_program, room_id_for_class, visible_class_ids
 from app.services.audit import write_audit
 from app.services.runtime import get_runtime
 
@@ -56,16 +56,21 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
             )
         )
         if existing is not None and existing.status == "open":
+            _align_session_room(db, existing)
+            db.commit()
+            db.refresh(existing)
             return existing, False
         if existing is not None and existing.status == "closed":
             raise AppError("This lesson was already closed for that date", 409)
         if existing is not None and existing.status == "scheduled":
+            _align_session_room(db, existing)
             _ensure_no_other_open(db, existing.classroom_id, existing.school_class_id, existing.id)
             _mark_open(db, existing, actor, "attendance_session.opened")
             db.commit()
             db.refresh(existing)
             return existing, False
-        _ensure_no_other_open(db, entry.classroom_id, entry.school_class_id, None)
+        room_id = room_id_for_class(db, entry.school_class_id, entry.classroom_id)
+        _ensure_no_other_open(db, room_id, entry.school_class_id, None)
         starts = combine_local(session_day, entry.start_time, zone)
         ends = combine_local(session_day, entry.end_time, zone)
         row = _insert(
@@ -73,7 +78,7 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
             course_id=entry.course_id,
             school_class_id=entry.school_class_id,
             teacher_user_id=entry.teacher_user_id,
-            classroom_id=entry.classroom_id,
+            classroom_id=room_id,
             timetable_entry_id=entry.id,
             session_date=session_day,
             starts_at=starts,
@@ -97,7 +102,7 @@ def open_session(db: Session, actor: User, data) -> tuple[AttendanceSession, boo
         raise AppError("Course not found", 404)
     if school_class is None or not school_class.is_active:
         raise AppError("Class not found", 404)
-    room_id = data.classroom_id if data.classroom_id is not None else school_class.classroom_id
+    room_id = school_class.classroom_id if school_class.classroom_id is not None else data.classroom_id
     if room_id is None:
         raise AppError("Add a room name on this class before opening a session", 422)
     room = db.get(Classroom, room_id)
@@ -281,6 +286,7 @@ def pack_session(db: Session, row: AttendanceSession) -> dict:
     course = db.get(Course, row.course_id)
     school_class = db.get(SchoolClass, row.school_class_id)
     room = db.get(Classroom, row.classroom_id)
+    program = resolve_session_program(db, course, school_class)
     teacher = db.get(User, row.teacher_user_id) if row.teacher_user_id else None
     present = db.scalar(
         select(func.count()).select_from(AttendanceRecord).where(AttendanceRecord.attendance_session_id == row.id)
@@ -298,6 +304,9 @@ def pack_session(db: Session, row: AttendanceSession) -> dict:
         "classroom_id": row.classroom_id,
         "classroom_code": room.code if room else "",
         "classroom_name": room.name if room else "",
+        "program_id": program.program_id,
+        "program_name": program.program_name,
+        "program_note": program.program_note,
         "room_devices": _room_devices(db, row.classroom_id),
         "timetable_entry_id": row.timetable_entry_id,
         "session_date": row.session_date,
@@ -378,6 +387,16 @@ def _mark_open(db: Session, row: AttendanceSession, actor: User, action: str) ->
     row.opened_by_user_id = actor.id
     row.updated_at = now
     write_audit(db, actor.id, action, "attendance_session", row.id, {"course_id": row.course_id, "school_class_id": row.school_class_id})
+
+
+def _align_session_room(db: Session, row: AttendanceSession) -> None:
+    """An already stored session follows the class room when that class has one."""
+    school_class = db.get(SchoolClass, row.school_class_id)
+    if school_class is None or school_class.classroom_id is None or row.classroom_id == school_class.classroom_id:
+        return
+    _ensure_no_other_open(db, school_class.classroom_id, row.school_class_id, row.id)
+    row.classroom_id = school_class.classroom_id
+    row.updated_at = utcnow()
 
 
 def _ensure_no_other_open(db: Session, classroom_id: int, school_class_id: int, ignore_id: int | None) -> None:

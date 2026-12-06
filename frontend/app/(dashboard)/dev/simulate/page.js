@@ -21,7 +21,8 @@ function courseLabel(course) {
 
 function classLabel(item) {
   if (!item) return "";
-  return codeNameLabel(item.code, item.name);
+  const base = codeNameLabel(item.code, item.name);
+  return item.room_name ? `${base} · Room ${item.room_name}` : base;
 }
 
 export default function SimulatePage() {
@@ -209,6 +210,9 @@ export default function SimulatePage() {
           school_class_code: response.school_class_code,
           course_name: response.course_name,
           classroom_name: response.room_name,
+          room_name: response.room_name,
+          program_name: response.program_name,
+          program_note: response.program_note,
           face_enrolled: response.face_enrolled,
           enrolled: response.enrolled,
           rfid_scanned_at_local: formatCampusTime(response.scanned_at, zone),
@@ -404,9 +408,11 @@ export default function SimulatePage() {
               <Button type="button" tone="danger" onClick={endSession}>End session</Button>
             )}
           </div>
-          <p dir="ltr">Class code <CodeName code={active.school_class_code} name={active.school_class_name} /></p>
+          <p dir="ltr">Class code <CodeName code={active.school_class_code} name={active.school_class_name} /> · Room {active.classroom_name}</p>
           <p dir="ltr">Course {courseLabel({ code: active.course_code, name: active.course_name })}</p>
           <p dir="ltr">Room {active.classroom_name}</p>
+          <p dir="ltr">Program {active.program_name || "Not stored on this course or class"}</p>
+          {active.program_note ? <p className="text-slate-600">{active.program_note}</p> : null}
           <p dir="ltr">Date {active.session_date}{active.teacher_name ? ` · Lecturer ${active.teacher_name}` : ""}</p>
           <p dir="ltr">Device in this room: {deviceText(active)}</p>
           {roomDevices.length === 0 && (
@@ -504,8 +510,11 @@ export default function SimulatePage() {
             {" · "}
             {student.course_name || "Course"}
             {" · "}
-            {student.classroom_name || "Room"}
+            {student.room_name || student.classroom_name || "Room"}
+            {" · "}
+            {student.program_name || "No program"}
           </p>
+          {student.program_note ? <p className="text-slate-600">{student.program_note}</p> : null}
           <p className="text-slate-600">{student.face_enrolled ? "Enrolled face is on file for this student." : "No enrolled face. A picture of this person cannot match."}</p>
           <p className="text-slate-600">
             {student.enrolled === true
@@ -537,6 +546,16 @@ export default function SimulatePage() {
             <span className="text-slate-500">attendance_created {result.attendance_created ? "true" : "false"}</span>
           </div>
           <p className="text-base text-slate-900">{explainResult(result.result_code, result.display_message)}</p>
+          <p dir="ltr">
+            {result.school_class_code || "Class"}
+            {" · "}
+            {result.course_name || "Course"}
+            {" · "}
+            {result.room_name || "Room"}
+            {" · "}
+            {result.program_name || "No program"}
+          </p>
+          {result.program_note ? <p className="text-slate-600">{result.program_note}</p> : null}
           <Banner kind={result.attendance_created && result.result_code === "FACE_VERIFIED" ? "success" : "info"}>
             {result.attendance_created && result.result_code === "FACE_VERIFIED"
               ? "Attendance was saved for the student on this card."

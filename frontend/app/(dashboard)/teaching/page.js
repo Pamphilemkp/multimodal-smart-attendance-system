@@ -208,7 +208,11 @@ export default function TeachingPage() {
           <Field label="Class">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={manual.school_class_id} onChange={(event) => setManual({ ...manual, school_class_id: event.target.value })} required>
               <option value="">Select</option>
-              {catalog.classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{codeNameLabel(item.code, item.name)}</option>)}
+              {catalog.classes.map((item) => (
+                <option key={item.id} dir="ltr" value={item.id}>
+                  {codeNameLabel(item.code, item.name)}{item.room_name ? ` · Room ${item.room_name}` : ""}
+                </option>
+              ))}
             </select>
           </Field>
           <p className="md:col-span-2 text-sm text-slate-600">

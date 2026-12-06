@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, time
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,7 @@ from app.core.codes import optional_short_code, require_short_code
 from app.core.errors import AppError
 from app.core.timeutil import utcnow, weekday_name
 from app.models import (
+    AttendanceSession,
     Classroom,
     Course,
     Department,
@@ -27,6 +29,10 @@ from app.models import (
     TimetableEntry,
     User,
 )
+
+NO_SINGLE_PROGRAM = "Course has no single program"
+STUDENT_PROGRAM_NOTE = "Program taken from the enrolled student because this course and class have no program."
+SESSION_PROGRAM_NOTE = "The scan uses the enrolled student's program when the course and class have none."
 from app.services.audit import write_audit
 from app.services.listing import paginate
 from app.services.structure import require_active
@@ -67,6 +73,28 @@ def _set_class_room(db: Session, row: SchoolClass, room_name: str | None) -> Non
         row.classroom_id = None
         return
     room = ensure_room(db, room_name)
+    if row.id is not None and previous != room.id:
+        other_open = db.scalar(
+            select(AttendanceSession.id).where(
+                AttendanceSession.classroom_id == room.id,
+                AttendanceSession.status == "open",
+                AttendanceSession.school_class_id != row.id,
+            )
+        )
+        if other_open is not None:
+            raise AppError("Another attendance session is already open in that room", 409)
+        now = utcnow()
+        for entry in db.scalars(select(TimetableEntry).where(TimetableEntry.school_class_id == row.id)).all():
+            entry.classroom_id = room.id
+            entry.updated_at = now
+        for session in db.scalars(
+            select(AttendanceSession).where(
+                AttendanceSession.school_class_id == row.id,
+                AttendanceSession.status == "open",
+            )
+        ).all():
+            session.classroom_id = room.id
+            session.updated_at = now
     row.classroom_id = room.id
     if previous is None or previous == room.id or row.id is None:
         return
@@ -685,6 +713,59 @@ def require_session_manager(db: Session, user: User, course_id: int, school_clas
         raise AppError("You are not authorized for this class and course", 403)
 
 
+@dataclass(frozen=True)
+class ProgramResolution:
+    program_id: int | None
+    program_name: str | None
+    program_note: str | None
+    ambiguous: bool
+
+
+def _linked_program(db: Session, program_id: int | None) -> Program | None:
+    if program_id is None:
+        return None
+    return db.get(Program, program_id)
+
+
+def resolve_session_program(
+    db: Session,
+    course: Course | None,
+    school_class: SchoolClass | None,
+    student: Student | None = None,
+    enrolled: bool | None = None,
+) -> ProgramResolution:
+    """Pick the program for an open session. Never the first program row in the table.
+
+    The course link wins. The class link is the next source. The enrolled student's
+    program is used only when neither record has one, and that choice is named in
+    the note. Two different links, or no link at all for an enrolled student, are
+    ambiguous: the caller must not create attendance.
+    """
+    course_program = _linked_program(db, course.program_id if course is not None else None)
+    class_program = _linked_program(db, school_class.program_id if school_class is not None else None)
+    if course_program is not None and class_program is not None and course_program.id != class_program.id:
+        return ProgramResolution(None, None, NO_SINGLE_PROGRAM, True)
+    if course_program is not None:
+        return ProgramResolution(course_program.id, course_program.name, None, False)
+    if class_program is not None:
+        return ProgramResolution(class_program.id, class_program.name, None, False)
+    if student is not None and enrolled:
+        student_program = _linked_program(db, student.program_id)
+        if student_program is not None:
+            return ProgramResolution(student_program.id, student_program.name, STUDENT_PROGRAM_NOTE, False)
+        # Several programs exist and this session names none of them. Do not pick the first row.
+        if _program_count(db) > 1:
+            return ProgramResolution(None, None, NO_SINGLE_PROGRAM, True)
+        return ProgramResolution(None, None, None, False)
+    if student is None:
+        return ProgramResolution(None, None, SESSION_PROGRAM_NOTE, False)
+    return ProgramResolution(None, None, None, False)
+
+
+def _program_count(db: Session) -> int:
+    return int(db.scalar(select(func.count()).select_from(Program)) or 0)
+
+
 def student_matches_session(db: Session, student_id: int, course_id: int, school_class_id: int) -> bool:
     membership = db.scalar(
         select(StudentClassAssignment.id).where(
@@ -707,14 +788,15 @@ def student_matches_session(db: Session, student_id: int, course_id: int, school
 
 
 def room_id_for_class(db: Session, school_class_id: int, classroom_id: int | None) -> int:
-    if classroom_id is not None:
-        return classroom_id
+    """The room stored on the class wins. A caller-supplied id is only a fallback."""
     school_class = db.get(SchoolClass, school_class_id)
     if school_class is None or not school_class.is_active:
         raise AppError("Class not found", 404)
-    if school_class.classroom_id is None:
-        raise AppError("Add a room name on this class before scheduling it", 422)
-    return school_class.classroom_id
+    if school_class.classroom_id is not None:
+        return school_class.classroom_id
+    if classroom_id is not None:
+        return classroom_id
+    raise AppError("Add a room name on this class before scheduling it", 422)
 
 
 def create_timetable(db: Session, data, actor_id: int) -> TimetableEntry:
@@ -762,12 +844,11 @@ def update_timetable(db: Session, entry_id: int, changes: dict, actor_id: int) -
     course_id = changes.get("course_id", row.course_id)
     school_class_id = changes.get("school_class_id", row.school_class_id)
     teacher_user_id = changes.get("teacher_user_id", row.teacher_user_id)
-    if "classroom_id" not in changes or changes.get("classroom_id") is None:
-        school_class = db.get(SchoolClass, school_class_id)
-        if school_class is not None and school_class.classroom_id is not None:
-            changes["classroom_id"] = school_class.classroom_id
-        else:
-            changes.pop("classroom_id", None)
+    school_class = db.get(SchoolClass, school_class_id)
+    if school_class is not None and school_class.classroom_id is not None:
+        changes["classroom_id"] = school_class.classroom_id
+    elif changes.get("classroom_id") is None:
+        changes.pop("classroom_id", None)
     classroom_id = changes.get("classroom_id", row.classroom_id)
     day_of_week = changes.get("day_of_week", row.day_of_week)
     start_time = changes.get("start_time", row.start_time)
