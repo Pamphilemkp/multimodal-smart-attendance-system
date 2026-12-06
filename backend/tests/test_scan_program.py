@@ -186,7 +186,7 @@ def test_student_enrolled_only_in_another_programs_course_is_rejected(client, ad
     assert attendance_count() == 0
 
 
-def test_ambiguous_program_does_not_guess_or_create_attendance(client, admin):
+def test_assigned_program_is_used_when_course_and_class_differ(client, admin):
     department = _department(client)
     program_b = _program(client, department["id"], "Program B")
     program_a = _program(client, department["id"], "Program A")
@@ -197,17 +197,89 @@ def test_ambiguous_program_does_not_guess_or_create_attendance(client, admin):
     _join(client, student["id"], school_class["id"], course["id"])
     _open(client, course["id"], school_class["id"])
 
-    scanned = _simulate(client, "CCCC3333", "prog-ambiguous", device["device_id"])
+    scanned = _simulate(client, "CCCC3333", "prog-class-wins", device["device_id"])
     assert scanned.status_code == 200, scanned.text
     body = scanned.json()
-    assert body["result_code"] == "AMBIGUOUS_SESSION"
-    assert "no single program" in body["display_message"].lower()
-    assert body["program_name"] is None
-    assert body["program_name"] != "Program B"
+    assert body["result_code"] == "VERIFICATION_PENDING"
+    assert body["program_name"] == "Program B"
+    assert body["program_name"] != "Program A"
     assert body["attendance_created"] is False
-    assert body["session_id"] is None
+    assert body["session_id"] is not None
     assert attendance_count() == 0
     assert program_a["id"] != program_b["id"]
+
+
+def test_class_program_is_kept_when_the_device_is_saved_without_a_room_name(client, admin):
+    department = _department(client)
+    program_b = _program(client, department["id"], "Program B")
+    program = _program(client, department["id"], "Program A")
+    created = post(
+        client,
+        "/api/v1/school-classes",
+        json={"name": "Studio", "code": "st202", "program_id": program["id"]},
+    )
+    assert created.status_code == 201, created.text
+    device = post(
+        client,
+        "/api/v1/devices",
+        json={"device_id": "studio-reader", "name": "Studio reader", "device_type": "esp32_node", "device_mode": "simulation"},
+    )
+    assert device.status_code == 201, device.text
+    saved = patch(
+        client,
+        f"/api/v1/school-classes/{created.json()['id']}",
+        json={"program_id": program["id"], "device_id": device.json()["id"]},
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["program_id"] == program["id"]
+    assert body["device_id"] == device.json()["id"]
+    assert body["classroom_id"]
+    placed = client.get(f"/api/v1/devices/{device.json()['id']}")
+    assert placed.status_code == 200, placed.text
+    assert placed.json()["classroom_id"] == body["classroom_id"]
+    assert placed.json()["school_class_id"] == created.json()["id"]
+
+    course = _course(client, "Studio practice")
+    student = _person(client, "S507", department["id"], program["id"])
+    assert _card(client, student["id"], "ABAB7777").status_code == 201
+    _join(client, student["id"], created.json()["id"], course["id"])
+    _open(client, course["id"], created.json()["id"])
+    scanned = _simulate(client, "ABAB7777", "prog-saved", device.json()["device_id"])
+    assert scanned.status_code == 200, scanned.text
+    assert scanned.json()["result_code"] == "VERIFICATION_PENDING"
+    assert scanned.json()["program_name"] == "Program A"
+    assert scanned.json()["program_name"] != "Program B"
+    assert scanned.json()["attendance_created"] is False
+    assert program["id"] != program_b["id"]
+
+
+def test_device_saved_from_the_class_choice_lands_in_that_room(client, admin):
+    created = post(client, "/api/v1/school-classes", json={"name": "Networks", "code": "cu111"})
+    assert created.status_code == 201, created.text
+    assert created.json()["classroom_id"] is None
+    device = post(
+        client,
+        "/api/v1/devices",
+        json={
+            "device_id": "cu111-reader",
+            "name": "CU111 reader",
+            "device_type": "esp32_node",
+            "device_mode": "simulation",
+            "school_class_id": created.json()["id"],
+        },
+    )
+    assert device.status_code == 201, device.text
+    assert device.json()["school_class_id"] == created.json()["id"]
+    assert device.json()["classroom_id"]
+    listed = client.get("/api/v1/school-classes", params={"q": "cu111"})
+    saved = listed.json()["items"][0]
+    assert saved["classroom_id"] == device.json()["classroom_id"]
+    assert saved["device_id"] == device.json()["id"]
+    cleared = patch(client, f"/api/v1/devices/{device.json()['id']}", json={"school_class_id": None, "clear_classroom": True})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["classroom_id"] is None
+    assert cleared.json()["school_class_id"] is None
 
 
 def test_class_program_is_used_when_the_course_has_none(client, admin):

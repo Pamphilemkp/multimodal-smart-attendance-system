@@ -27,17 +27,6 @@ export default function DevicesPage() {
   const [events, setEvents] = useState(null);
   const [editing, setEditing] = useState(null);
 
-  function classForId(classId) {
-    return classes.find((item) => String(item.id) === String(classId)) || null;
-  }
-
-  function roomIdForClass(classId) {
-    const item = classForId(classId);
-    if (!classId) return null;
-    if (!item?.classroom_id) return undefined;
-    return item.classroom_id;
-  }
-
   function classIdForDevice(device) {
     const match = classes.find((item) => item.classroom_id && item.classroom_id === device.classroom_id);
     return match ? String(match.id) : "";
@@ -70,14 +59,14 @@ export default function DevicesPage() {
       .catch((err) => setError(err.message));
   }, []);
 
+  function classIdOrNull(value) {
+    if (value === "" || value == null) return null;
+    return Number(value);
+  }
+
   async function create(event) {
     event.preventDefault();
     setError("");
-    const roomId = roomIdForClass(form.school_class_id);
-    if (roomId === undefined) {
-      setError("Add a room name on this class before assigning a device.");
-      return;
-    }
     try {
       const created = await api("/api/v1/devices", {
         method: "POST",
@@ -86,7 +75,7 @@ export default function DevicesPage() {
           name: form.name,
           device_type: form.device_type,
           device_mode: form.device_mode,
-          classroom_id: roomId,
+          school_class_id: classIdOrNull(form.school_class_id),
           camera_capture_url: form.camera_capture_url || null,
         },
       });
@@ -125,7 +114,7 @@ export default function DevicesPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Devices</h1>
-        <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class. If that class has no room yet, type the room name on the class in Academics. A simulation device is the laptop hub and is not a connected terminal. Online means a physical device made a successful call inside the online window.</p>
+        <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class and it is saved with that class. If the class has no room name yet, the class code is used so the device still stays with the class. A simulation device is the laptop hub and is not a connected terminal. Online means a physical device made a successful call inside the online window.</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
@@ -228,23 +217,15 @@ export default function DevicesPage() {
           onSubmit={async (event) => {
             event.preventDefault();
             setError("");
-            let roomId = roomIdForClass(editing.school_class_id);
-            const knownClass = classes.some((item) => String(item.id) === String(editing.school_class_id));
-            if (roomId === undefined && editing.school_class_id && !knownClass && editing.classroom_id) {
-              roomId = Number(editing.classroom_id);
-            }
-            if (roomId === undefined) {
-              setError("Add a room name on this class before assigning a device.");
-              return;
-            }
+            const classId = classIdOrNull(editing.school_class_id);
             try {
               await api(`/api/v1/devices/${editing.id}`, {
                 method: "PATCH",
                 body: {
                   name: editing.name,
                   device_mode: editing.device_mode || "physical",
-                  classroom_id: roomId,
-                  clear_classroom: roomId == null,
+                  school_class_id: classId,
+                  clear_classroom: classId == null,
                   camera_capture_url: editing.camera_capture_url || null,
                   is_active: editing.is_active,
                 },

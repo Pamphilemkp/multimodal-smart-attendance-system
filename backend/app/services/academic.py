@@ -111,9 +111,23 @@ def _set_class_room(db: Session, row: SchoolClass, room_name: str | None) -> Non
         device.updated_at = utcnow()
 
 
-def _assign_device_to_class(db: Session, row: SchoolClass, device_pk: int) -> None:
+def ensure_class_room(db: Session, school_class_id: int) -> int:
+    """The room stored on the class. A class with no room yet gets one named from its code."""
+    row = db.get(SchoolClass, school_class_id)
+    if row is None or not row.is_active:
+        raise AppError("Class not found", 404)
     if row.classroom_id is None:
-        raise AppError("Add a room name on this class before assigning a device.", 422)
+        room = ensure_room(db, row.code)
+        row.classroom_id = room.id
+        row.updated_at = utcnow()
+    return row.classroom_id
+
+
+def _assign_device_to_class(db: Session, row: SchoolClass, device_pk: int) -> None:
+    """Point this device at the class room. The room is created from the class code when needed."""
+    if row.classroom_id is None:
+        room = ensure_room(db, row.code)
+        row.classroom_id = room.id
     device = db.get(DeviceNode, device_pk)
     if device is None:
         raise AppError("Device not found", 404)
@@ -765,19 +779,21 @@ def resolve_session_program(
 ) -> ProgramResolution:
     """Pick the program for an open session. Never the first program row in the table.
 
-    The course link wins. The class link is the next source. The enrolled student's
-    program is used only when neither record has one, and that choice is named in
-    the note. Two different links, or no link at all for an enrolled student, are
-    ambiguous: the caller must not create attendance.
+    A program saved on the course, the class, or the enrolled student is enough.
+    The course is used when it matches the class, or when the class has none.
+    When those two differ, the class program is used so the scan can continue.
+    The enrolled student's program is used when neither record has one.
+    The scan is ambiguous only when the student is enrolled, none of those three
+    records has a program, and more than one program exists.
     """
     course_program = _linked_program(db, course.program_id if course is not None else None)
     class_program = _linked_program(db, school_class.program_id if school_class is not None else None)
-    if course_program is not None and class_program is not None and course_program.id != class_program.id:
-        return ProgramResolution(None, None, NO_SINGLE_PROGRAM, True)
-    if course_program is not None:
+    if course_program is not None and (class_program is None or class_program.id == course_program.id):
         return ProgramResolution(course_program.id, course_program.name, None, False)
     if class_program is not None:
         return ProgramResolution(class_program.id, class_program.name, None, False)
+    if course_program is not None:
+        return ProgramResolution(course_program.id, course_program.name, None, False)
     if student is not None and enrolled:
         student_program = _linked_program(db, student.program_id)
         if student_program is not None:

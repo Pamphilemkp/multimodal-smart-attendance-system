@@ -497,7 +497,7 @@ export function AcademicDesk() {
           title="Class"
           noun="Class"
           path="/api/v1/school-classes"
-          hint="Class means the teaching group. The class code, such as cu111 or st202, is required. Spaces are removed and the typed case is kept, so st 101 is stored as st101. Room is the place name, such as Lab 2. It is stored with this class. You can also choose a device that should sit in that room."
+          hint="Class means the teaching group. The class code, such as cu111 or st202, is required. Spaces are removed and the typed case is kept, so st 101 is stored as st101. Room is the place name, such as Lab 2. Choosing a program and a device on this form saves both with the class. If the room name is empty, the class code is used so the device still stays with the class."
           empty="No classes yet."
           rows={data.classes}
           blank={{ name: "", code: "", program_id: "", room_name: "", device_id: "", is_active: "true" }}
@@ -537,6 +537,7 @@ export function AcademicDesk() {
             { header: "Name", render: (row) => row.name },
             { header: "Room", render: (row) => row.room_name || "—" },
             { header: "Program", render: (row) => data.programs.find((item) => item.id === row.program_id)?.name || "—" },
+            { header: "Device", render: (row) => (data.devices || []).find((item) => item.id === row.device_id)?.name || "—" },
             { header: "Status", render: (row) => (row.is_active ? "Active" : "Inactive") },
           ]}
         />

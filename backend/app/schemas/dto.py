@@ -323,6 +323,7 @@ class DeviceIn(BaseModel):
     device_id: str = Field(min_length=3, max_length=64)
     name: str = Field(min_length=1, max_length=200)
     classroom_id: int | None = None
+    school_class_id: int | None = None
     device_type: str = Field(default="esp32_node", min_length=1, max_length=64)
     device_mode: str = "physical"
     camera_capture_url: str | None = Field(default=None, max_length=500)
@@ -351,6 +352,7 @@ class DeviceUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
     classroom_id: int | None = None
+    school_class_id: int | None = None
     device_type: str | None = Field(default=None, min_length=1, max_length=64)
     device_mode: str | None = None
     camera_capture_url: str | None = Field(default=None, max_length=500)

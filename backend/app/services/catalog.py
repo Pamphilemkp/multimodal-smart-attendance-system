@@ -378,8 +378,8 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
         "classroom_name": room.name if room else None,
         "room_name": room.name if room else None,
         "school_class_id": chosen_class.id if chosen_class is not None else None,
-        "school_class_code": classes[0].code if len(classes) == 1 else None,
-        "school_class_name": classes[0].name if len(classes) == 1 else None,
+        "school_class_code": chosen_class.code if chosen_class is not None else None,
+        "school_class_name": chosen_class.name if chosen_class is not None else None,
         "device_type": device.device_type,
         "device_mode": mode,
         "link_state": link_state,
@@ -391,13 +391,23 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
     }
 
 
+def _classroom_for_device(db: Session, classroom_id: int | None, school_class_id: int | None) -> int | None:
+    """A chosen class owns the room link. The class room is created when it has none yet."""
+    if school_class_id is not None:
+        from app.services.academic import ensure_class_room
+
+        return ensure_class_room(db, school_class_id)
+    _require_classroom(db, classroom_id)
+    return classroom_id
+
+
 def create_device(db: Session, data, actor_id: int) -> tuple[dict, str]:
-    _require_classroom(db, data.classroom_id)
+    classroom_id = _classroom_for_device(db, data.classroom_id, data.school_class_id)
     raw_key = generate_device_api_key()
     device = DeviceNode(
         device_id=data.device_id.strip(),
         name=data.name.strip(),
-        classroom_id=data.classroom_id,
+        classroom_id=classroom_id,
         device_type=data.device_type.strip(),
         device_mode=data.device_mode,
         camera_capture_url=data.camera_capture_url,
@@ -425,11 +435,15 @@ def update_device(db: Session, device_pk: int, data, actor_id: int) -> dict:
         raise AppError("Device not found", 404)
     changes = data.model_dump(exclude_unset=True)
     clear = changes.pop("clear_classroom", False)
-    if clear:
-        device.classroom_id = None
-    if "classroom_id" in changes and changes["classroom_id"] is not None:
-        _require_classroom(db, changes["classroom_id"])
-        device.classroom_id = changes["classroom_id"]
+    if "school_class_id" in changes and changes["school_class_id"] is not None:
+        device.classroom_id = _classroom_for_device(db, None, changes.pop("school_class_id"))
+    else:
+        changes.pop("school_class_id", None)
+        if clear:
+            device.classroom_id = None
+        if "classroom_id" in changes and changes["classroom_id"] is not None:
+            _require_classroom(db, changes["classroom_id"])
+            device.classroom_id = changes["classroom_id"]
     for key in ("name", "device_type", "device_mode", "camera_capture_url", "is_active"):
         if key in changes:
             value = changes[key]
