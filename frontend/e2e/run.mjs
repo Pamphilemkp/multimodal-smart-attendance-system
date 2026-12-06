@@ -1,0 +1,350 @@
+// Browser end-to-end run against the REAL frontend and the REAL backend (throw-away database).
+//
+//   node e2e/run.mjs
+//
+// Needs: a built frontend (npm run build), the backend virtualenv, and the `playwright` package
+// (npm i -D playwright, or set PLAYWRIGHT_MODULE to its path). Chromium runs with a fake camera
+// device, so the page's real getUserMedia / canvas / upload path is exercised.
+//
+// Recognition is a SIMULATED test double (see backend/tools/e2e_server.py). This run proves the
+// browser, proxy, API and database behaviour. It does not prove real face accuracy, and a fake
+// camera is not a real webcam.
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const frontendDir = path.resolve(here, "..");
+const backendDir = path.resolve(frontendDir, "..", "backend");
+const python = process.env.PYTHON || "python3";
+const API_PORT = Number(process.env.E2E_API_PORT || 8100);
+const WEB_PORT = Number(process.env.E2E_WEB_PORT || 3100);
+const BASE = `http://localhost:${WEB_PORT}`;
+const PASSWORD = "e2e-" + Math.random().toString(36).slice(2) + "-pw";
+const ADMIN = "demo.admin@example.com";
+
+const results = [];
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push({ name, status: "PASS" });
+    console.log(`PASS  ${name}`);
+  } catch (error) {
+    results.push({ name, status: "FAIL", detail: String(error?.message || error).split("\n")[0] });
+    console.log(`FAIL  ${name}\n      ${String(error?.message || error).split("\n").slice(0, 3).join("\n      ")}`);
+  }
+}
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function waitFor(url, label, ms = 90000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const response = await fetch(url);
+      if (response.status < 500) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`${label} did not start`);
+}
+
+const tmp = mkdtempSync(path.join(tmpdir(), "attendance-e2e-"));
+const children = [];
+function run(command, args, options) {
+  const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...options });
+  child.stderr.on("data", (chunk) => process.env.E2E_VERBOSE && process.stderr.write(chunk));
+  children.push(child);
+  return child;
+}
+
+async function main() {
+  run(python, ["-W", "ignore", "-m", "tools.e2e_server", "--port", String(API_PORT), "--db", path.join(tmp, "e2e.db")], {
+    cwd: backendDir,
+    env: { ...process.env, ENVIRONMENT: "test", E2E_ADMIN_PASSWORD: PASSWORD },
+  });
+  await waitFor(`http://127.0.0.1:${API_PORT}/api/v1/health`, "API");
+  // next.config.mjs bakes the proxy target in at build time, so build for this run's API port.
+  const webEnv = { ...process.env, API_PROXY_TARGET: `http://127.0.0.1:${API_PORT}`, NEXT_DIST_DIR: ".next-e2e" };
+  await new Promise((resolve, reject) => {
+    const build = spawn("npx", ["next", "build"], { cwd: frontendDir, env: webEnv, stdio: ["ignore", "ignore", "inherit"] });
+    build.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("next build failed"))));
+  });
+  run("npx", ["next", "start", "-p", String(WEB_PORT)], { cwd: frontendDir, env: webEnv });
+  await waitFor(`${BASE}/login`, "frontend");
+
+  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  const context = await browser.newContext({ permissions: ["camera"] });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  page.on("pageerror", (error) => consoleErrors.push(String(error)));
+  page.on("dialog", (dialog) => dialog.accept());
+
+  const apiGet = async (url) => (await context.request.get(`${BASE}${url}`)).json();
+
+  await step("Login: a wrong password is rejected with a readable error", async () => {
+    await page.goto(`${BASE}/login`);
+    await page.getByLabel("Email").fill(ADMIN);
+    await page.getByLabel("Password").fill("definitely-wrong-password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByText("Invalid email or password").waitFor({ timeout: 10000 });
+  });
+  await step("Login: administrator signs in and reaches the dashboard", async () => {
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL("**/overview");
+    await page.getByRole("heading", { name: "Today" }).waitFor();
+  });
+  await step("Unauthenticated access is redirected to login", async () => {
+    const guest = await browser.newContext();
+    const guestPage = await guest.newPage();
+    await guestPage.goto(`${BASE}/students`);
+    await guestPage.waitForURL("**/login", { timeout: 15000 });
+    await guest.close();
+  });
+
+  await step("Students: demo students are listed and search narrows them", async () => {
+    await page.goto(`${BASE}/students`);
+    await page.getByText("John Banda").waitFor();
+    await page.getByPlaceholder("Search").fill("Banda");
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByText("Mary Phiri").waitFor({ state: "detached", timeout: 10000 });
+    assert(await page.getByText("John Banda").isVisible(), "John Banda should remain");
+  });
+  await step("Students: create a student, then a duplicate number and a duplicate email are rejected", async () => {
+    await page.goto(`${BASE}/students`);
+    const open = async () => {
+      await page.getByRole("button", { name: "Add student" }).click();
+    };
+    const fill = async (number, first, email) => {
+      await page.getByLabel("Student number").fill(number);
+      await page.getByLabel("First name").fill(first);
+      await page.getByLabel("Last name").fill("Tester");
+      await page.getByLabel("Department").selectOption({ index: 1 });
+      await page.getByLabel("Email").fill(email);
+      await page.getByRole("button", { name: "Save" }).click();
+    };
+    await open();
+    await fill("DEMO-E2E-1", "Edith", "edith.tester@example.com");
+    await page.getByText("Student created.").waitFor();
+    await open();
+    await fill("DEMO-E2E-1", "Other", "other.tester@example.com");
+    await page.getByText("Student number already exists").waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+    await open();
+    await fill("DEMO-E2E-2", "Other", "EDITH.tester@example.com");
+    await page.getByText("A student with this email already exists").waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+    const all = await apiGet("/api/v1/students?page_size=100");
+    assert(all.total === 13, `expected 13 students, got ${all.total}`);
+  });
+  await step("Students: editing an existing student updates the same record", async () => {
+    await page.goto(`${BASE}/students`);
+    await page.getByPlaceholder("Search").fill("Edith");
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("link", { name: "Edith Tester" }).click();
+    await page.getByLabel("First name").fill("Edith-Renamed");
+    await page.getByRole("button", { name: "Save record" }).click();
+    await page.getByText("Student record updated.").waitFor();
+    const all = await apiGet("/api/v1/students?page_size=100");
+    assert(all.total === 13, `edit must not add a row, total is ${all.total}`);
+    assert(all.items.some((item) => item.first_name === "Edith-Renamed"), "the first name should have changed");
+  });
+  await step("RFID: assign a card on the student page and see it on the RFID page", async () => {
+    await page.getByLabel("Card UID").fill("AB:CD-12 34");
+    await page.getByRole("button", { name: "Assign card" }).click();
+    await page.getByText("ABCD1234").first().waitFor({ timeout: 10000 });
+    await page.goto(`${BASE}/rfid`);
+    await page.getByText("ABCD1234").first().waitFor();
+    await page.getByText("DE000001").first().waitFor();
+  });
+  await step("Academic structure, classes, devices and reports pages load demo data", async () => {
+    await page.goto(`${BASE}/academics`);
+    await page.getByText("DEMO Faculty of Engineering").first().waitFor();
+    await page.goto(`${BASE}/devices`);
+    await page.getByText("DEMO-SIM-A101").first().waitFor();
+    await page.getByText("Simulation device").first().waitFor();
+    await page.goto(`${BASE}/teaching`);
+    await page.getByRole("heading").first().waitFor();
+    await page.goto(`${BASE}/reports`);
+    await page.getByRole("heading").first().waitFor();
+  });
+  await step("Enrollment: a section transfer keeps the old enrollment as history", async () => {
+    const enrollments = await apiGet("/api/v1/enrollments?active_only=false");
+    const classes = await apiGet("/api/v1/school-classes?page_size=100");
+    const target = classes.items.find((item) => item.code === "DEMO-CE-1B");
+    const john = (await apiGet("/api/v1/students?q=DEMO-2605&page_size=5")).items[0];
+    const row = enrollments.find((item) => item.student_id === john.id && item.is_active);
+    const token = (await context.cookies()).find((item) => item.name === "csrf_token").value;
+    const moved = await context.request.post(`${BASE}/api/v1/enrollments/${row.id}/transfer`, { data: { school_class_id: target.id }, headers: { "X-CSRF-Token": token } });
+    assert(moved.status() === 200, `transfer status ${moved.status()}`);
+    const after = await apiGet(`/api/v1/enrollments?student_id=${john.id}&active_only=false`);
+    assert(after.some((item) => !item.is_active) && after.some((item) => item.is_active && item.school_class_id === target.id), "history and new enrollment expected");
+    // Put the student back so the simulator section below has its original roster.
+    const back = after.find((item) => item.is_active);
+    const home = classes.items.find((item) => item.code === "DEMO-CE-1A");
+    const restored = await context.request.post(`${BASE}/api/v1/enrollments/${back.id}/transfer`, { data: { school_class_id: home.id }, headers: { "X-CSRF-Token": token } });
+    assert(restored.status() === 200, "transfer back failed");
+  });
+  await step("Diagnostics page reports real checks and never claims hardware is ready", async () => {
+    await page.goto(`${BASE}/diagnostics`);
+    await page.getByTestId("diagnostics").waitFor();
+    await page.getByText("Database connection").waitFor();
+    const text = await page.getByTestId("diagnostics").innerText();
+    assert(/Physical terminals[\s\S]*WARN/i.test(text) || /WARN[\s\S]*Physical terminals/i.test(text), "physical terminals must not read OK");
+    assert(!/api_key|password_hash|encrypted_embedding/i.test(text), "no secrets on the page");
+  });
+
+  // ---------------------------------------------------------------- simulator
+  const resultBadge = () => page.locator("section", { hasText: "Result" }).last();
+  async function openSimulator() {
+    await page.goto(`${BASE}/dev/simulate`);
+    await page.getByRole("heading", { name: "1. Open a manual session" }).waitFor();
+  }
+  async function scanCard(uid) {
+    await page.getByLabel("Registered card").selectOption({ value: uid });
+    await page.getByRole("button", { name: "Scan card" }).click();
+  }
+  async function captureAndVerify() {
+    await page.getByRole("heading", { name: "3. Laptop camera" }).waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Capture and verify" }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /Capture and verify/.test(b.textContent) && !b.disabled), null, { timeout: 15000 });
+    await page.getByRole("button", { name: "Capture and verify" }).click();
+  }
+  const attendanceTotal = async () => (await apiGet("/api/v1/attendance?page_size=100")).total;
+
+  await step("Simulator: open a manual session for DEMO-CE-1A / CMPE111", async () => {
+    await openSimulator();
+    await page.getByLabel("Class code").selectOption({ label: (await page.getByLabel("Class code").locator("option", { hasText: "DEMO-CE-1A" }).first().innerText()) });
+    await page.getByLabel("Course").selectOption({ label: (await page.getByLabel("Course").locator("option", { hasText: "DEMO-CMPE111" }).first().innerText()) });
+    await page.getByLabel("Reason").fill("End to end browser test session");
+    await page.getByRole("button", { name: "Open manual session" }).click();
+    await page.getByText("Manual session opened").waitFor();
+    await page.getByText("Opening the session did not mark the class present.").waitFor();
+    assert((await attendanceTotal()) === 0, "opening a session must not mark anyone present");
+  });
+  await step("Simulator: only simulation devices are offered, and the device is not shown as online", async () => {
+    const options = await page.getByLabel("Simulation device in the room").locator("option").allInnerTexts();
+    assert(options.some((text) => text.includes("DEMO-SIM-A101")), "simulation device should be listed");
+    assert(!options.some((text) => text.includes("DEMO-HW-A101")), "physical device must not be offered");
+    assert(!options.some((text) => /\bOnline\b/.test(text)), "a simulation device is never Online");
+  });
+  await step("Simulator: correct student, real card, fake camera -> attendance recorded", async () => {
+    await scanCard("DE000001");
+    await captureAndVerify();
+    await page.getByText("FACE_VERIFIED").first().waitFor({ timeout: 15000 });
+    await page.getByText("Attendance was saved for the student on this card.").waitFor();
+    assert((await attendanceTotal()) === 1, "exactly one attendance row expected");
+  });
+  await step("Simulator: a different enrolled face is rejected and creates no attendance", async () => {
+    await scanCard("DE000002");
+    await captureAndVerify();
+    await page.getByText("FACE_MISMATCH").first().waitFor({ timeout: 15000 });
+    await page.getByText("No attendance record was saved.").first().waitFor();
+    assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Simulator: a student with no enrolled face is rejected", async () => {
+    await scanCard("DE000003");
+    await captureAndVerify();
+    await page.getByText("NO_FACE_TEMPLATE").first().waitFor({ timeout: 15000 });
+    assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Simulator: an unenrolled student is rejected and the page does NOT enroll them", async () => {
+    const chipo = (await apiGet("/api/v1/students?q=DEMO-2612&page_size=5")).items[0];
+    await scanCard("DE00000C");
+    await page.getByText("STUDENT_NOT_ENROLLED").first().waitFor({ timeout: 15000 });
+    const after = await apiGet(`/api/v1/enrollments?student_id=${chipo.id}&active_only=false`);
+    assert(after.length === 0, `the simulator must not create enrollments, found ${after.length}`);
+    assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Simulator: an unknown UID is rejected", async () => {
+    await page.getByLabel("Registered card").selectOption({ label: "Type a UID instead" });
+    await page.getByLabel("Or enter a UID").fill("DE0000FF");
+    await page.getByRole("button", { name: "Scan card" }).click();
+    await page.getByText("STUDENT_NOT_FOUND").first().waitFor({ timeout: 15000 });
+  });
+  await step("Simulator: scanning the same student again is ALREADY_MARKED", async () => {
+    await page.getByLabel("Registered card").selectOption({ value: "DE000001" });
+    await page.getByRole("button", { name: "Scan card" }).click();
+    await page.getByText("ALREADY_MARKED").first().waitFor({ timeout: 15000 });
+    assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Device list: the simulation device is not marked online after all of that", async () => {
+    const devices = await apiGet("/api/v1/devices?page_size=50");
+    const sim = devices.items.find((item) => item.device_id === "DEMO-SIM-A101");
+    assert(sim.online === false && sim.link_state === "simulation" && sim.last_seen_at === null, JSON.stringify({ online: sim.online, link: sim.link_state, seen: sim.last_seen_at }));
+  });
+  await step("Simulator: after the session is ended a scan is SESSION_CLOSED", async () => {
+    await page.getByRole("button", { name: "End session" }).click();
+    await page.getByText("Attendance session closed.").waitFor();
+    await page.getByLabel("Registered card").selectOption({ value: "DE000001" });
+    await page.getByRole("button", { name: "Scan card" }).click();
+    await page.getByText("SESSION_CLOSED").first().waitFor({ timeout: 15000 });
+    assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Attendance history lists the one verified record", async () => {
+    await page.goto(`${BASE}/attendance`);
+    await page.getByText("John Banda").first().waitFor({ timeout: 15000 });
+  });
+  await step("Recent attempts in diagnostics include the rejected scans", async () => {
+    await page.goto(`${BASE}/diagnostics`);
+    await page.getByTestId("diagnostics").waitFor();
+    await page.getByText("Recent rejected attempts").waitFor();
+    const text = await page.getByTestId("diagnostics").innerText();
+    assert(/STUDENT_NOT_ENROLLED/.test(text) && /FACE_MISMATCH/.test(text), "rejected attempts should be listed");
+  });
+
+  await step("Camera failure: with the camera permission denied the page says so and no attendance is created", async () => {
+    const denied = await browser.newContext();
+    const deniedPage = await denied.newPage();
+    await deniedPage.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+    });
+    await deniedPage.goto(`${BASE}/login`);
+    await deniedPage.getByLabel("Email").fill(ADMIN);
+    await deniedPage.getByLabel("Password").fill(PASSWORD);
+    await deniedPage.getByRole("button", { name: "Sign in" }).click();
+    await deniedPage.waitForURL("**/overview");
+    await deniedPage.goto(`${BASE}/dev/simulate`);
+    await deniedPage.getByRole("heading", { name: "1. Open a manual session" }).waitFor();
+    await deniedPage.getByLabel("Class code").selectOption({ label: await deniedPage.getByLabel("Class code").locator("option", { hasText: "DEMO-CE-1A" }).first().innerText() });
+    await deniedPage.getByLabel("Course").selectOption({ label: await deniedPage.getByLabel("Course").locator("option", { hasText: "DEMO-CMPE111" }).first().innerText() });
+    await deniedPage.getByLabel("Reason").fill("Camera denied browser test session");
+    await deniedPage.getByRole("button", { name: "Open manual session" }).click();
+    await deniedPage.getByText("Manual session opened").waitFor();
+    await deniedPage.getByLabel("Registered card").selectOption({ value: "DE000004" });
+    await deniedPage.getByRole("button", { name: "Scan card" }).click();
+    await deniedPage.getByText("Camera permission was denied").waitFor({ timeout: 15000 });
+    await denied.close();
+    assert((await attendanceTotal()) === 1, "a camera failure must not create attendance");
+  });
+
+  await step("No uncaught page errors in the browser console", async () => {
+    assert(consoleErrors.length === 0, consoleErrors.join(" | "));
+  });
+  await browser.close();
+}
+
+let failure = null;
+try {
+  await main();
+} catch (error) {
+  failure = error;
+  console.log("RUN ERROR", error?.message || error);
+} finally {
+  for (const child of children) {
+    try {
+      process.kill(-child.pid, "SIGTERM"); // the whole process group, so npx does not leave next running
+    } catch {}
+  }
+  rmSync(tmp, { recursive: true, force: true });
+}
+const failed = results.filter((item) => item.status === "FAIL").length;
+console.log(`\n${results.length - failed} passed, ${failed} failed${failure ? ", run aborted" : ""}`);
+process.exit(failed || failure ? 1 : 0);

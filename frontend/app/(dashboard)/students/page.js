@@ -18,13 +18,15 @@ export default function StudentsPage() {
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const [page, setPage] = useState(1);
   const admin = user.role === "administrator";
 
-  async function load(q = query) {
+  async function load(q = query, wanted = page) {
     setError("");
     try {
-      const data = await api(`/api/v1/students?q=${encodeURIComponent(q)}&page_size=50`);
+      const data = await api(`/api/v1/students?q=${encodeURIComponent(q)}&page_size=50&page=${wanted}`);
       setRows(data);
+      setPage(data.page || wanted);
     } catch (err) {
       setError(err.message);
     }
@@ -110,7 +112,7 @@ export default function StudentsPage() {
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          load();
+          load(query, 1);
         }}
       >
         <TextInput placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -154,6 +156,13 @@ export default function StudentsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {rows && rows.pages > 1 && (
+        <div className="flex items-center gap-3 text-sm text-slate-600" data-testid="student-pager">
+          <Button tone="quiet" disabled={page <= 1} onClick={() => load(query, page - 1)}>Previous</Button>
+          <span>Page {rows.page} of {rows.pages} · {rows.total} students</span>
+          <Button tone="quiet" disabled={page >= rows.pages} onClick={() => load(query, page + 1)}>Next</Button>
         </div>
       )}
       {open && (
