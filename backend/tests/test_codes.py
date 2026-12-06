@@ -107,3 +107,31 @@ def test_class_course_room_and_building_codes_drop_spaces_on_write(client, admin
     assert student.json()["first_name"] == "Ada"
     assert student.json()["last_name"] == "Lovelace"
     assert student.json()["class_name"] == "Year 10"
+
+
+def test_the_same_course_or_program_name_is_rejected(client, admin):
+    first = post(client, "/api/v1/courses", json={"name": "HISTORY OF CIVILIZATION", "code": "HIST100"})
+    assert first.status_code == 201, first.text
+    again = post(client, "/api/v1/courses", json={"name": "history of civilization", "code": "HIST200"})
+    assert again.status_code == 409
+    assert "already exists" in again.json()["detail"].lower()
+
+    faculty = post(client, "/api/v1/academic-units", json={"name": "Faculty of Engineering", "unit_kind": "faculty"})
+    assert faculty.status_code == 201, faculty.text
+    duplicate_faculty = post(client, "/api/v1/academic-units", json={"name": "faculty of engineering", "unit_kind": "school"})
+    assert duplicate_faculty.status_code == 409
+    department = post(client, "/api/v1/departments", json={"name": "Computer Engineering", "academic_unit_id": faculty.json()["id"]})
+    assert department.status_code == 201, department.text
+    program = post(
+        client,
+        "/api/v1/programs",
+        json={"name": "Software Engineering", "department_id": department.json()["id"], "degree_level": "undergraduate"},
+    )
+    assert program.status_code == 201, program.text
+    duplicate_program = post(
+        client,
+        "/api/v1/programs",
+        json={"name": "software engineering", "department_id": department.json()["id"], "degree_level": "master"},
+    )
+    assert duplicate_program.status_code == 409
+    assert "already exists" in duplicate_program.json()["detail"].lower()

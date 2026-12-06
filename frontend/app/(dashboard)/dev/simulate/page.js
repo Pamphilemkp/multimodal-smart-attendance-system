@@ -37,7 +37,7 @@ export default function SimulatePage() {
     school_class_id: "",
     teacher_user_id: "",
     session_date: "",
-    reason: "",
+    reason: "Laptop attendance test",
   });
   const [active, setActive] = useState(null);
   const [form, setForm] = useState({ device_id: "", card_uid: "", card_choice: "", event_id: "" });
@@ -144,6 +144,12 @@ export default function SimulatePage() {
       setError("Add a room name on this class before opening a session.");
       return;
     }
+    const already = openSessions.find((item) => String(item.school_class_id) === String(manual.school_class_id) && item.status === "open");
+    if (already) {
+      setNotice("This class already has an open session. That session is selected, so a second one is not created.");
+      chooseFresh(already, catalog.devices);
+      return;
+    }
     const body = {
       course_id: Number(manual.course_id),
       school_class_id: Number(manual.school_class_id),
@@ -191,11 +197,25 @@ export default function SimulatePage() {
     setBusy(true);
     setPhase("RFID_SCANNING");
     const cardUid = form.card_choice || form.card_uid;
+    const card = catalog.cards.find((item) => item.card_uid === cardUid);
+    const roomDevice = active ? deviceForSession(active, catalog.devices) : null;
+    const deviceId = roomDevice?.device_id || form.device_id;
     try {
+      if (admin && active && card?.student_id) {
+        await api(`/api/v1/school-classes/${active.school_class_id}/students`, {
+          method: "POST",
+          body: { student_id: card.student_id },
+        });
+        await api(`/api/v1/courses/${active.course_id}/enrollments`, {
+          method: "POST",
+          body: { student_id: card.student_id, school_class_id: active.school_class_id },
+        });
+        setNotice(`${card.student_name} is in ${active.school_class_code} for ${active.course_name}. Scanning the card now.`);
+      }
       const response = await api("/api/v1/dev/rfid/simulate", {
         method: "POST",
         body: {
-          device_id: form.device_id,
+          device_id: deviceId,
           card_uid: cardUid,
           event_id: form.event_id || `sim-${Date.now()}`,
         },
@@ -294,15 +314,9 @@ export default function SimulatePage() {
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">Local testing</p>
         <h1 className="text-2xl font-semibold">Local testing</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Open one attendance session for a class and a course. The room and the device follow from the class. Then present that student&apos;s RFID card. The server finds the student from the card. If the card is accepted, this computer&apos;s camera takes one picture and compares it with that student&apos;s enrolled face.
+          Use an open session, pick a card, and scan. The page adds that student to the class and course, then the server reads the card. A missing program does not stop the test. The camera opens when the card is accepted.
         </p>
       </div>
-      <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
-        <li>On Academics, save the class with its room name, then assign a device to that class. Add the student, the course, and the card if they are not there yet. Enroll a face on the student page before you expect a match.</li>
-        <li>Open a manual session below, or use one that is already open. Opening it does not mark anyone present. The schedule on Academics can still be edited; the scan uses the open session in the class&apos;s room.</li>
-        <li>Select the device in that room and a registered card, or type the card UID. Do not pick a student as the subject.</li>
-        <li>Scan. On a waiting result, the laptop camera opens. Hold still through the countdown. One JPEG is sent with the verification session id only.</li>
-      </ol>
       <p className="text-sm text-slate-600">
         <Link className="text-teal-800" href="/academics">Academics</Link>
         {" · "}
@@ -321,7 +335,7 @@ export default function SimulatePage() {
         <div className="md:col-span-2">
           <h2 className="font-semibold">1. Open a manual session</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Pick the class and the course. The room and the device follow from the class. An administrator, or the lecturer assigned to that class, can open this. A reason is stored in the audit log. A second open session for that class, or in its room, is refused.
+            Pick the class and the course. If that class is already open, the existing session is used.
           </p>
         </div>
         <Field label="Class code">
@@ -410,9 +424,7 @@ export default function SimulatePage() {
           </div>
           <p dir="ltr">Class code <CodeName code={active.school_class_code} name={active.school_class_name} /> · Room {active.classroom_name}</p>
           <p dir="ltr">Course {courseLabel({ code: active.course_code, name: active.course_name })}</p>
-          <p dir="ltr">Room {active.classroom_name}</p>
-          <p dir="ltr">Program {active.program_name || "Not stored on this course or class"}</p>
-          {active.program_note ? <p className="text-slate-600">{active.program_note}</p> : null}
+          {active.program_name ? <p dir="ltr">Program {active.program_name}</p> : <p>Program is optional. A scan can continue without one.</p>}
           <p dir="ltr">Date {active.session_date}{active.teacher_name ? ` · Lecturer ${active.teacher_name}` : ""}</p>
           <p dir="ltr">Device in this room: {deviceText(active)}</p>
           {roomDevices.length === 0 && (
@@ -425,14 +437,14 @@ export default function SimulatePage() {
         <div className="md:col-span-2">
           <h2 className="font-semibold">2. Present a card</h2>
           <p className="mt-1 text-sm text-slate-500">
-            The scan calls the same attendance service as a physical device. It checks the card, the open session in that device&apos;s room, enrollment, and a duplicate mark. It does not send a student id.
+            Choose the card. Scan adds that student to this class and course, then checks the card. A second scan of someone already present does not create another attendance row.
           </p>
         </div>
         {!admin && <p className="md:col-span-2 text-sm text-slate-600">Only an administrator can run the simulated scan. A lecturer can still open the session above. The device in that room will use it.</p>}
         <Field label="Device in the room">
           <SelectInput value={form.device_id} onChange={(event) => { setForm({ ...form, device_id: event.target.value }); setPhase("READY"); setEvents([]); }} required>
             <option value="">Select</option>
-            {catalog.devices.map((device) => (
+            {(active ? catalog.devices.filter((device) => device.classroom_id === active.classroom_id) : catalog.devices).map((device) => (
               <option key={device.id} value={device.device_id}>
                 {device.device_id} · {device.name} · {device.classroom_name || "no room"} · {deviceLinkLabel(device)}
               </option>
@@ -494,7 +506,7 @@ export default function SimulatePage() {
           <Banner kind="info">This device is not in the open session&apos;s room. The scan will not use that session. Choose the device listed above.</Banner>
         )}
         <div>
-          <Button type="submit" disabled={busy || !admin}>{busy ? "Scanning…" : "Simulate RFID scan"}</Button>
+          <Button type="submit" disabled={busy || !admin}>{busy ? "Scanning…" : "Add student and scan"}</Button>
         </div>
       </form>
 
@@ -514,7 +526,7 @@ export default function SimulatePage() {
             {" · "}
             {student.program_name || "No program"}
           </p>
-          {student.program_note ? <p className="text-slate-600">{student.program_note}</p> : null}
+          {student.program_note && !/no single program/i.test(student.program_note) ? <p className="text-slate-600">{student.program_note}</p> : null}
           <p className="text-slate-600">{student.face_enrolled ? "Enrolled face is on file for this student." : "No enrolled face. A picture of this person cannot match."}</p>
           <p className="text-slate-600">
             {student.enrolled === true
@@ -555,7 +567,7 @@ export default function SimulatePage() {
             {" · "}
             {result.program_name || "No program"}
           </p>
-          {result.program_note ? <p className="text-slate-600">{result.program_note}</p> : null}
+          {result.program_note && !/no single program/i.test(result.program_note) ? <p className="text-slate-600">{result.program_note}</p> : null}
           <Banner kind={result.attendance_created && result.result_code === "FACE_VERIFIED" ? "success" : "info"}>
             {result.attendance_created && result.result_code === "FACE_VERIFIED"
               ? "Attendance was saved for the student on this card."

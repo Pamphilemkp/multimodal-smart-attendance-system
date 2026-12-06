@@ -59,7 +59,23 @@ def _touch(row) -> None:
     row.updated_at = utcnow()
 
 
+def _reject_same_name(db: Session, model, name: str, message: str, exclude_id: int | None = None, **filters) -> None:
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return
+    stmt = select(model)
+    for key, value in filters.items():
+        stmt = stmt.where(getattr(model, key) == value)
+    folded = cleaned.casefold()
+    for row in db.scalars(stmt).all():
+        if exclude_id is not None and row.id == exclude_id:
+            continue
+        if (row.name or "").strip().casefold() == folded:
+            raise AppError(message, 409)
+
+
 def create_unit(db: Session, name: str, code: str | None, unit_kind: str | None, actor_id: int) -> AcademicUnit:
+    _reject_same_name(db, AcademicUnit, name, "A faculty or school with this name already exists")
     row = AcademicUnit(
         name=name.strip(),
         code=optional_short_code(code),
@@ -84,6 +100,7 @@ def update_unit(db: Session, unit_id: int, changes: dict, actor_id: int) -> Acad
         changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+        _reject_same_name(db, AcademicUnit, changes["name"], "A faculty or school with this name already exists", exclude_id=row.id)
     if "unit_kind" in changes:
         changes["unit_kind"] = _choice(changes["unit_kind"], UNIT_KINDS, "Kind must be faculty, school, institute, or vocational_school")
     for key, value in changes.items():
@@ -124,6 +141,13 @@ def list_units(db: Session, is_active: bool | None = None) -> list[AcademicUnit]
 
 def create_department(db: Session, academic_unit_id: int, name: str, code: str | None, actor_id: int) -> Department:
     require_active(db, AcademicUnit, academic_unit_id, "Faculty or school")
+    _reject_same_name(
+        db,
+        Department,
+        name,
+        "A department with this name already exists in that faculty",
+        academic_unit_id=academic_unit_id,
+    )
     row = Department(
         academic_unit_id=academic_unit_id,
         name=name.strip(),
@@ -148,6 +172,15 @@ def update_department(db: Session, department_id: int, changes: dict, actor_id: 
         changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+        unit_id = changes.get("academic_unit_id", row.academic_unit_id)
+        _reject_same_name(
+            db,
+            Department,
+            changes["name"],
+            "A department with this name already exists in that faculty",
+            exclude_id=row.id,
+            academic_unit_id=unit_id,
+        )
     if "academic_unit_id" in changes:
         if changes["academic_unit_id"] is None:
             raise AppError("A department belongs to a faculty or school", 422)
@@ -199,6 +232,13 @@ def create_program(db: Session, department_id: int, name: str, code: str | None,
     )
     if level is None:
         raise AppError("Program level is required", 422)
+    _reject_same_name(
+        db,
+        Program,
+        name,
+        "A program with this name already exists in that department",
+        department_id=department_id,
+    )
     row = Program(
         department_id=department_id,
         name=name.strip(),
@@ -224,6 +264,15 @@ def update_program(db: Session, program_id: int, changes: dict, actor_id: int) -
         changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+        department_id = changes.get("department_id", row.department_id)
+        _reject_same_name(
+            db,
+            Program,
+            changes["name"],
+            "A program with this name already exists in that department",
+            exclude_id=row.id,
+            department_id=department_id,
+        )
     if "department_id" in changes:
         if changes["department_id"] is None:
             raise AppError("A program belongs to a department", 422)

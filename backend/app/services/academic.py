@@ -40,6 +40,21 @@ def _code(value: str) -> str:
     return require_short_code(value)
 
 
+def _reject_same_name(db: Session, model, name: str, message: str, exclude_id: int | None = None, **filters) -> None:
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return
+    stmt = select(model)
+    for key, value in filters.items():
+        stmt = stmt.where(getattr(model, key) == value)
+    folded = cleaned.casefold()
+    for row in db.scalars(stmt).all():
+        if exclude_id is not None and row.id == exclude_id:
+            continue
+        if (row.name or "").strip().casefold() == folded:
+            raise AppError(message, 409)
+
+
 def ensure_room(db: Session, name: str) -> Classroom:
     """Reuse a place row with this name, or create one. The user never sees it as its own record."""
     cleaned = name.strip()
@@ -144,6 +159,7 @@ def create_school_class(
 ) -> SchoolClass:
     if program_id is not None:
         require_active(db, Program, program_id, "Program")
+    _reject_same_name(db, SchoolClass, name, "A class with this name already exists")
     room = ensure_room(db, room_name) if room_name else None
     row = SchoolClass(
         name=name.strip(),
@@ -189,6 +205,7 @@ def update_school_class(db: Session, class_id: int, changes: dict, actor_id: int
         changes["code"] = _code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+        _reject_same_name(db, SchoolClass, changes["name"], "A class with this name already exists", exclude_id=row.id)
     if "program_id" in changes and changes["program_id"] is not None:
         require_active(db, Program, changes["program_id"], "Program")
     for key, value in changes.items():
@@ -275,6 +292,7 @@ def create_course(
     semester_id: int | None = None,
 ) -> Course:
     _course_links(db, department_id, program_id, semester_id)
+    _reject_same_name(db, Course, name, "A course with this name already exists")
     row = Course(
         code=optional_short_code(code),
         name=name.strip(),
@@ -306,6 +324,7 @@ def update_course(db: Session, course_id: int, changes: dict, actor_id: int) -> 
         changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
         changes["name"] = changes["name"].strip()
+        _reject_same_name(db, Course, changes["name"], "A course with this name already exists", exclude_id=row.id)
     if "description" in changes:
         changes["description"] = (changes["description"] or "").strip() or None
     department_id = changes["department_id"] if "department_id" in changes else row.department_id
