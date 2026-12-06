@@ -11,6 +11,7 @@ from app.api.v1.routes import (
     devices,
     face,
     health,
+    locations,
     rfid,
     settings,
     structure,
@@ -27,6 +28,7 @@ api_router.include_router(students.router, tags=["students"])
 api_router.include_router(face.router, tags=["face"])
 api_router.include_router(rfid.router, tags=["rfid"])
 api_router.include_router(classrooms.router, tags=["classrooms"])
+api_router.include_router(locations.router, tags=["locations"])
 api_router.include_router(academic.router, tags=["academics"])
 api_router.include_router(structure.router, tags=["structure"])
 api_router.include_router(devices.router, tags=["devices"])

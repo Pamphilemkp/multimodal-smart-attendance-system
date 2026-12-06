@@ -57,7 +57,8 @@ def _upgrade(demo_url: str) -> None:
 
 
 def _credentials_path() -> Path:
-    return BACKEND_ROOT / "data" / "demo-credentials.txt"
+    override = os.environ.get("DEMO_CREDENTIALS_FILE")
+    return Path(override) if override else BACKEND_ROOT / "data" / "demo-credentials.txt"
 
 
 def _write_credentials(passwords: dict[str, str]) -> None:

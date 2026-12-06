@@ -59,3 +59,8 @@ Show `display_message` on the character LCD. Branch the lamps and the buzzer on 
 | `NETWORK_ERROR` (local only, the board cannot reach the server) | off | blink | failure beep |
 
 `FACE_VERIFIED` with `attendance_created` false is not success. Use the failure beep and the red lamp.
+
+
+## Transport security
+
+Production calls use `https://` with certificate-chain and host-name validation (CA pinned in `config.h`). The sketch refuses plain http unless `ALLOW_INSECURE_HTTP` is compiled in for bench work, and a failed TLS handshake is reported locally as `NETWORK_ERROR`. See `../README.md` ("HTTPS between the controller and the server").

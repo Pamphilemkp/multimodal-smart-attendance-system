@@ -44,7 +44,28 @@
 #endif
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <time.h>
+
+// ---- TLS -------------------------------------------------------------------------------------
+// Production: SERVER_BASE starts with https:// and ROOT_CA_PEM holds the root (or issuing) CA that
+// signed the server certificate. The certificate chain AND the host name are verified on every
+// connection. This sketch never calls setInsecure() and never falls back from https to http.
+// Development on a closed bench network may set ALLOW_INSECURE_HTTP 1 in config.h to use http://;
+// that is refused for any https:// URL and must never be flashed to a classroom device.
+#ifndef ALLOW_INSECURE_HTTP
+#define ALLOW_INSECURE_HTTP 0
+#endif
+#ifndef NTP_SERVER
+#define NTP_SERVER "pool.ntp.org"
+#endif
+#ifndef ROOT_CA_PEM
+#define ROOT_CA_PEM ""
+#endif
+static WiFiClientSecure secureClient;
+static WiFiClient plainClient;
+static bool clockSet = false;
 
 // ---- Wiring: TO BE CONFIRMED on the bench. These are the values this sketch assumes. ----
 const int kGreenLedPin = 25;
@@ -75,6 +96,10 @@ unsigned long lastHeartbeatMs = 0;
 
 void setup() {
   Serial.begin(115200);
+  if (strlen(ROOT_CA_PEM) > 0) {
+    secureClient.setCACert(ROOT_CA_PEM);
+  }
+  secureClient.setTimeout(kHttpTimeoutMs / 1000);
   ReaderSerial.begin(115200, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
   CameraSerial.begin(CAMERA_BAUD, SERIAL_8N1, kCameraRxPin, kCameraTxPin);
   pinMode(kGreenLedPin, OUTPUT);
@@ -92,6 +117,9 @@ void loop() {
     networkError();
     delay(1000);
     return;
+  }
+  if (!clockSet) {
+    syncClock();  // certificate validity needs the real date; until then every request would fail
   }
   if (!eventInFlight && readScanLine()) {
     ReaderSerial.print("ACK ");
@@ -296,6 +324,37 @@ bool captureFrame(uint8_t **out, size_t *outLen) {
 // HTTP
 // ---------------------------------------------------------------------------------------------
 
+// TLS certificates are only valid inside a date range, so the clock must be right before https works.
+void syncClock() {
+  static unsigned long lastTry = 0;
+  if (lastTry != 0 && millis() - lastTry < 5000) {
+    return;
+  }
+  lastTry = millis();
+  configTime(0, 0, NTP_SERVER);
+  time_t now = time(nullptr);
+  clockSet = now > 1735689600;  // 2025-01-01. Anything earlier means NTP has not answered yet.
+  if (!clockSet) {
+    showLine("Setting clock");
+  }
+}
+
+// Chooses the transport from the URL. https needs the CA; http is refused unless explicitly allowed.
+bool beginRequest(HTTPClient &http, const String &url) {
+  if (url.startsWith("https://")) {
+    if (strlen(ROOT_CA_PEM) == 0 || !clockSet) {
+      Serial.println("TLS not ready: CA certificate or clock missing");
+      return false;
+    }
+    return http.begin(secureClient, url);
+  }
+  if (ALLOW_INSECURE_HTTP && url.startsWith("http://")) {
+    return http.begin(plainClient, url);
+  }
+  Serial.println("Refusing plain http. Use https:// or set ALLOW_INSECURE_HTTP for bench testing only");
+  return false;
+}
+
 String scanBody() {
   return String("{\"device_id\":\"") + DEVICE_ID + "\",\"event_id\":\"" + activeEventId + "\",\"card_uid\":\"" + activeUid + "\"}";
 }
@@ -304,13 +363,24 @@ String scanBody() {
 int postJson(const char *path, const String &body, String &payload) {
   HTTPClient http;
   String url = String(SERVER_BASE) + path;
-  if (!http.begin(url)) {
+  if (!beginRequest(http, url)) {
     return -1;
   }
   http.setTimeout(kHttpTimeoutMs);
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Device-Key", DEVICE_API_KEY);
   int status = http.POST(body);
+  if (status <= 0) {
+    // A failed TLS handshake (unknown CA, wrong host name, expired certificate, wrong clock) lands
+    // here as a negative code. It is a NETWORK_ERROR: nothing is retried over plain http, and the
+    // device key is never printed.
+    char reason[100];
+    secureClient.lastError(reason, sizeof(reason));
+    Serial.print("Request failed, code ");
+    Serial.print(status);
+    Serial.print(", tls: ");
+    Serial.println(reason);
+  }
   payload = status > 0 ? http.getString() : String("");
   http.end();
   return status;
@@ -331,7 +401,7 @@ bool uploadFrame(const String &sessionId, const uint8_t *frame, size_t frameLen,
   HTTPClient http;
   String url = String(SERVER_BASE) + "/api/v1/device/sessions/" + sessionId + "/image";
   bool ok = false;
-  if (http.begin(url)) {
+  if (beginRequest(http, url)) {
     http.setTimeout(kHttpTimeoutMs);
     http.addHeader("Content-Type", String("multipart/form-data; boundary=") + boundary);
     http.addHeader("X-Device-Key", DEVICE_API_KEY);

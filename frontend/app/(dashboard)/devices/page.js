@@ -11,7 +11,7 @@ import { formatCampusTime } from "../../../lib/hubPhase.mjs";
 const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", device_mode: "physical", camera_capture_url: "" };
 
 function classOptionLabel(item) {
-  const place = item.room_name ? item.room_name : "no room yet";
+  const place = item.location_path ? item.location_path : item.room_name ? item.room_name : "no room yet";
   return `${item.code} · ${item.name} · ${place}`;
 }
 

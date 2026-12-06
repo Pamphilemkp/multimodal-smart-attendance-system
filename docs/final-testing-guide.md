@@ -2,37 +2,30 @@
 
 ## Automated suites
 
-| Suite | Command (from repo root) | Last result |
+| Suite | Command | Notes |
 | --- | --- | --- |
-| Backend | `cd backend && python -m pytest` | 122 passed, 1 skipped (the skip needs the OpenCV model files) |
-| Frontend lint / unit / build | `cd frontend && npm run lint && npm test && npm run build` | lint clean, 25 pass, build OK |
-| Browser e2e (Playwright, Chromium, fake camera device) | `cd frontend && PYTHON=<venv>/bin/python PLAYWRIGHT_MODULE=<path-to>/playwright node e2e/run.mjs` | 24 passed, 0 failed |
-| Ten scenarios | `cd backend && python -m tools.run_scenarios [--json out.json]` | 11 PASS, 0 FAIL |
-| Firmware contract | `pytest tests/test_firmware_contract.py` | 3 passed |
+| Backend (SQLite) | `cd backend && python -m pytest` | per-test SQLite file |
+| Backend (PostgreSQL) | `TEST_DATABASE_URL=postgresql+psycopg://user@host/throwaway python -m pytest` | the tests DROP and recreate tables in that database: use a throw-away one |
+| Real recognizer tests | `REAL_FACE_FIXTURES=<dir with person_a.jpg, person_b.jpg> python -m pytest tests/test_real_recognition.py -s` | needs the ONNX models; **skipped otherwise** |
+| Frontend | `cd frontend && npm ci && npm run lint && npm test && npm run build` | |
+| Browser e2e (Playwright, Chromium, fake camera device) | `cd frontend && PYTHON=<venv>/bin/python PLAYWRIGHT_MODULE=<path>/playwright node e2e/run.mjs` | builds into `.next-e2e`, removes it afterwards |
+| Ten scenarios | `cd backend && python -m tools.run_scenarios [--json out.json]` | simulated recognition |
+| Recognition evaluation | `python -m tools.eval_recognition PHOTO_DIR` | real models, real consented photos |
 
-All run on throw-away databases (`ENVIRONMENT=test`); they never touch your real database. The e2e script builds the frontend into `.next-e2e` and removes it afterwards.
+All automated runs use throw-away databases; none touches `backend/data/attendance.db`.
 
-**Face recognition in these runs is SIMULATED** (`tests/fakes.py` tagged images). The real YuNet/SFace models were not run, so accuracy and the 0.363 threshold are uncalibrated. To try real faces: `python -m tools.run_scenarios --real-faces <dir>` (NOT TESTED).
+## Mocked vs real recognition
 
-## Scenarios
+Everything except `tests/test_real_recognition.py` and `tools/eval_recognition.py` uses the scripted recognizer and proves **wiring, not face recognition**. The browser tests use Chromium's fake camera device and the scripted recognizer. A real webcam in a real browser has not been run.
 
-Scenario output lists expected, actual, API status/code, attendance rows before/after, PASS/FAIL: successful attendance; simulator route producing the same decision; unknown card; inactive card; unenrolled; wrong face; missing face template; duplicate (same event id, then new event); 12-way concurrent scans; closed session; deactivated device.
+## Demo data
 
-## Demo dataset and manual testing
+`python -m app.demo init|status|reset --yes` uses a separate database (`DEMO_DATABASE_URL`), is idempotent, never touches the real file, and writes credentials (mode 0600) to `backend/data/demo-credentials.txt` (override with `DEMO_CREDENTIALS_FILE`).
 
-```bash
-cd backend
-python -m app.demo init                 # separate DB (DEMO_DATABASE_URL, default sqlite:///./data/demo.db)
-python -m app.demo status
-python -m app.demo reset --yes          # only deletes a database carrying the demo marker
-```
+## Manual test with the simulator
 
-Credentials are written (mode 0600, gitignored) to `backend/data/demo-credentials.txt`. Run the API with `DATABASE_URL` pointing at the demo DB, sign in as the demo administrator, enrol faces on **Face enrollment**, open a session, then use **Local testing** (`/dev/simulate`). The simulator uses the same `/api/v1/device/...` routes as a board, via the administrator session and `X-Simulated-Device`; it works only for simulation devices and never in production. Real webcam in a real browser: NOT TESTED (e2e uses Chromium's fake camera).
+Run the API on the demo database, sign in as the demo administrator, enrol a face (needs the real models), open a session on **Local testing** and scan. The simulator goes through the same `/api/v1/device/...` routes as a board, accepted only for simulation devices and never in production.
 
-## Diagnostics
+## Hardware
 
-Administrator page **System diagnostics** (`GET /api/v1/system/diagnostics`) reports database, migrations, indexes, recognizer, device heartbeat and more. Statuses: ok / warn / fail / info / off / unknown; it never reports "ready" without a passing check.
-
-## Not tested
-
-Compiled firmware and physical boards; real recognizer accuracy; real browser webcam permission prompt; PostgreSQL; load beyond the 20-way concurrency run.
+Compile and bench steps are in `hardware/README.md`. Nothing has been compiled or run on a board.

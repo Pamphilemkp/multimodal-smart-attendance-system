@@ -437,5 +437,9 @@ def _local_clock(moment: datetime, zone: str) -> time:
 
 
 def _add_minutes(clock: time, minutes: int) -> time:
-    base = datetime(2000, 1, 1, clock.hour, clock.minute, clock.second) + timedelta(minutes=minutes)
+    """Add minutes without wrapping past midnight: a session opened at 23:30 ends at 23:59:59, not at 00:15."""
+    start = datetime(2000, 1, 1, clock.hour, clock.minute, clock.second)
+    base = start + timedelta(minutes=minutes)
+    if base.date() != start.date():
+        return time(23, 59, 59)
     return time(base.hour, base.minute, base.second)

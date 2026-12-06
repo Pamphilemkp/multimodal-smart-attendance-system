@@ -201,6 +201,41 @@ async function main() {
     assert(!/api_key|password_hash|encrypted_embedding/i.test(text), "no secrets on the page");
   });
 
+  await step("Locations: build University > Campus > Building > Floor > Room, and the order of deactivation is enforced", async () => {
+    await page.goto(`${BASE}/locations`);
+    await page.getByTestId("locations").waitFor();
+    async function add(singular, fill) {
+      await page.getByTestId(`add-${singular}`).click();
+      const form = page.getByTestId(`form-${singular}`);
+      await form.waitFor();
+      await fill(form);
+      await form.getByRole("button", { name: "Save" }).click();
+      await form.waitFor({ state: "detached" });
+    }
+    await add("university", async (f) => { await f.getByLabel("Name").fill("E2E University"); await f.getByLabel("Code").fill("E2EU"); });
+    await add("campus", async (f) => { await f.getByLabel("University").selectOption({ label: "E2E University" }); await f.getByLabel("Name").fill("E2E Campus"); await f.getByLabel("Code").fill("E2EC"); });
+    await add("building", async (f) => { await f.getByLabel("Campus").selectOption({ label: "E2E Campus" }); await f.getByLabel("Name").fill("E2E Hall"); await f.getByLabel("Code").fill("E2EH"); });
+    await add("floor", async (f) => { await f.getByLabel("Building").selectOption({ label: "E2E Hall" }); await f.getByLabel("Level (0 = ground)").fill("3"); await f.getByLabel("Name").fill("Third"); });
+    await add("room", async (f) => { await f.getByLabel("Floor").selectOption({ index: 1 }); await f.getByLabel("Name").fill("E2E Room 301"); await f.getByLabel("Code").fill("E2E301"); });
+    await page.getByTestId("list-rooms").getByText("E2E Room 301").waitFor();
+    // The parent cannot be switched off while a child is still active.
+    const uniRow = page.getByTestId("list-universities").locator("li", { hasText: "E2E University" });
+    await uniRow.getByRole("button", { name: "Deactivate" }).click();
+    await page.getByText("Deactivate this university's active campuses first").waitFor();
+    // Edit a record.
+    const campusRow = page.getByTestId("list-campuses").locator("li", { hasText: "E2E Campus" });
+    await campusRow.getByRole("button", { name: "Edit" }).click();
+    await page.getByTestId("form-campus").getByLabel("Address").fill("1 Test Road");
+    await page.getByTestId("form-campus").getByRole("button", { name: "Save" }).click();
+    await page.getByText("Saved campus.").waitFor();
+    // Bottom-up deactivation works.
+    for (const [list, text] of [["rooms", "E2E Room 301"], ["floors", "Third"], ["buildings", "E2E Hall"], ["campuses", "E2E Campus"], ["universities", "E2E University"]]) {
+      const row = page.getByTestId(`list-${list}`).locator("li", { hasText: text });
+      await row.getByRole("button", { name: "Deactivate" }).click();
+      await row.getByText("Inactive").waitFor();
+    }
+  });
+
   // ---------------------------------------------------------------- simulator
   const resultBadge = () => page.locator("section", { hasText: "Result" }).last();
   async function openSimulator() {

@@ -83,3 +83,54 @@ Browsers expose the camera on `http://localhost` (or `http://127.0.0.1`) and on 
 ## Enrollment
 
 An administrator submits a JPEG or PNG with `consent_acknowledged` set. The same detector rules apply. The consent row records purpose `attendance_verification`, the actor, and the time. Deleting the enrollment deletes templates and revokes consent. Multiple active templates for one student are allowed; verification keeps the best cosine score against that student only.
+
+
+## Real-model verification (audit of this pass)
+
+Mocked and real tests are separate on purpose.
+
+| | Mocked (`tests/fakes.py`) | Real (`tests/test_real_recognition.py`, `tools/eval_recognition.py`) |
+| --- | --- | --- |
+| Recognizer | scripted adapter, "embed:/probe:" tokens painted in PNGs | OpenCV YuNet + SFace ONNX models |
+| What it proves | the service wiring: consent, one-student comparison, codes, idempotency, no attendance on failure | the models load, detect, embed, reject bad input, and keep two photographed people apart |
+| What it can NOT prove | anything about faces | accuracy, false-accept or false-reject rates, anti-spoofing |
+| Runs in CI | always | only when the models and a photo folder are present, otherwise SKIPPED (a skip proves nothing) |
+
+### Installing the models (exact commands)
+
+```bash
+cd backend
+python -m app.scripts.download_models models    # verifies SHA-256, tries github.com then media.githubusercontent.com
+sha256sum models/*.onnx
+# 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  face_detection_yunet_2023mar.onnx   (232,589 bytes)
+# 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  face_recognition_sface_2021dec.onnx (38,696,353 bytes)
+```
+
+Requirements: `opencv-python-headless` 4.14.x (the pinned version in `requirements.txt`; `cv2.FaceDetectorYN` and `cv2.FaceRecognizerSF` must exist), about 40 MB of disk for the models, CPU only. Behind a proxy that blocks `github.com`, the script falls back to `media.githubusercontent.com` (needed because the zoo stores the ONNX files in Git LFS). In this audit the files downloaded and both hashes matched the table above. Then check **System diagnostics**: the recognizer line must say the models are loaded.
+
+### What was actually run with the real models
+
+Inputs: two public sample photographs from the OpenCV repository (`lena.jpg`, 512x512, and `messi5.jpg`, 548x342). **They are not consenting participants of this school and are not an evaluation set.** They were used only to exercise the real code path.
+
+- Enrollment of person A produced a `(1, 128)` float32 SFace embedding.
+- Cosine scores against person A's template (threshold 0.363 unchanged): identical 1.000; darker 0.973; resized to 0.7 scale 0.930; JPEG quality 40 0.955; **brighter variant: face not detected at all (a real false reject at the detector stage, not hidden or tuned away)**; person B photo: not matched (cosine 0.130 where a face was found; person B's face in `messi5.jpg` is too small to enroll at the 50 px minimum).
+- Rejected as expected: blank image, random noise, a face downscaled to a few pixels, a heavily blurred image (no face or no match), two faces in one frame (`multiple_faces`), no enrolled template (`no_template`), non-image bytes over HTTP (no 5xx, no attendance).
+- Full HTTP flow with the real adapter: enroll with consent, scan, upload. A stranger's photo created no attendance; the genuine photo (JPEG quality 70) created exactly one row.
+- `tools/eval_recognition.py` on a 2-person synthetic set reported "n/a (no usable probes)" for false accepts because person B could not be enrolled, and printed a warning that the sample is far too small. That output is the honest result: **no false-accept or false-reject rate has been measured**, because that needs many consenting people.
+
+### The 0.363 threshold
+
+`0.363` is the cosine value the OpenCV Zoo SFace demo uses. It comes from the model's authors and was **not derived or verified for this school**; its false-accept rate depends on the camera, lighting, distance, angle and the population enrolled. The threshold was **not changed** in this audit to improve any result. Raising it lowers false accepts and raises false rejects; lowering it does the opposite. The decision belongs to the school after measuring.
+
+### How to measure FAR/FRR properly
+
+1. Obtain written consent from at least 30 volunteers (more is better), explain purpose, retention and the right to withdraw.
+2. For each person take 5 or more photos with the real door camera: on different days, with and without glasses or a mask if those occur, at the door distance and angle, in morning and afternoon light.
+3. Put them in `PHOTO_DIR/<person>/N.jpg` (keep the folder out of Git and delete it afterwards).
+4. `python -m tools.eval_recognition PHOTO_DIR --threshold 0.363 --json result.json`
+5. Read FAR and FRR at the current threshold and the sweep. The first photo of each person is the enrolled template; every other photo of that person is a genuine probe and every photo of another person is an impostor probe. With zero observed errors in n trials, the 95% upper bound is about 3/n (rule of three), so a 0 is not "perfect".
+6. Decide the operating point and set `sface_cosine_threshold` in Settings. Repeat when the camera or room changes.
+
+### Liveness / presentation attacks
+
+A normal face comparison **does not stop a photograph, a phone or tablet screen, or a video** of the enrolled person, and SFace has no liveness component. This system must not be described as spoof-resistant. Practical mitigations, none implemented, in order of usefulness: (1) the RFID card plus a supervised door (a lecturer or camera watching the door) so a screen is noticed; (2) a second, independent factor for high-stakes use (PIN); (3) a liveness model or active challenge (blink or head-turn prompts) added in front of the comparison and evaluated against attack data; (4) a depth or IR camera, which needs different hardware. Until one of these is built and tested against real attacks, treat face matching as a convenience check, not as proof of presence, and say so in policy.

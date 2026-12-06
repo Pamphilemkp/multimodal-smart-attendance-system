@@ -44,3 +44,19 @@ The school decides how long attendance rows, audit rows, and templates are kept.
 ## Logging
 
 Application logs may include device ids, result codes, and session ids. They must not include passwords, API keys, raw images, or embeddings. Review any new log line against that list.
+
+
+## Biometric consent, revocation, retention (reviewed and tested)
+
+| Control | Behaviour | Test |
+| --- | --- | --- |
+| Consent before enrollment | Enrollment is refused (HTTP 400) unless `consent_acknowledged` is true. A refused request stores no template and no consent row. The consent row records purpose `attendance_verification`, the administrator who recorded it, and the time. | `tests/test_biometrics.py` |
+| Revocation | `DELETE /students/{id}/face` deletes every template, marks consent revoked with `revoked_at`, writes audit entries. | same |
+| Revoked consent cannot be used | Verification loads templates only while an ACTIVE consent exists (defence in depth, added in this pass). A left-behind template with withdrawn consent returns `NO_FACE_TEMPLATE`. | same |
+| History preserved | Revocation deletes templates, not attendance rows, RFID rows or the student. | same |
+| Raw photographs | Decoded in memory, embedded, discarded. No file is written (tested against the temp folder and `backend/data`). The server returns no image. | same |
+| Embeddings encrypted | Stored as Fernet tokens (`FACE_EMBEDDING_KEY`). They never appear in API responses or logs (tested). Losing the key makes every template unreadable, so back the key up separately from the database backups. | same |
+| Errors and logs | API errors carry generic messages; the unhandled-error handler returns `Internal server error`. Similarity scores are stored on verification attempts (numbers only). | same |
+| Retention | No automatic deletion by default because the school has not set a period. `python -m app.scripts.biometric_retention --inactive-days N [--apply]` deletes the templates of students deactivated for at least N days; it is a dry run unless `--apply`, keeps all history, and prints student numbers only. | same |
+
+Open items for the school (policy, not code): the retention period, the consent wording and who may collect it, how a student withdraws in practice, and whether enrollment of minors needs guardian consent. The code records consent and enforces revocation; it does not decide these.

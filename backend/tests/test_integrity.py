@@ -214,7 +214,8 @@ def test_database_rejects_duplicate_attendance_for_one_session(client, admin):
 def test_foreign_keys_are_enforced(client, admin):
     db = _session()
     try:
-        assert db.execute(text("PRAGMA foreign_keys")).scalar() == 1
+        if db.get_bind().dialect.name == "sqlite":
+            assert db.execute(text("PRAGMA foreign_keys")).scalar() == 1  # PostgreSQL always enforces them
         db.add(RFIDCard(student_id=987654, card_uid="FFFF0001", is_active=False, assigned_at=utcnow()))
         with pytest.raises(IntegrityError):
             db.flush()
@@ -571,3 +572,22 @@ def test_transfer_keeps_enrollment_history_and_existing_attendance(client, admin
     assert attendance_count() == 1, "transfer must not delete or duplicate attendance"
     report = client.get(f"/api/v1/attendance/reports/students/{ada['id']}")
     assert report.status_code == 200, report.text
+
+
+def test_student_number_is_unique_ignoring_case_and_new_duplicates_cannot_be_created(client, admin):
+    first = post(client, "/api/v1/students", json={"student_number": "ab-100", "first_name": "A", "last_name": "B", "class_name": "Y"})
+    assert first.status_code == 201
+    for variant in ("AB-100", " ab-100 ", "Ab-100"):
+        again = post(client, "/api/v1/students", json={"student_number": variant, "first_name": "C", "last_name": "D", "class_name": "Y"})
+        assert again.status_code == 409, variant
+    other = post(client, "/api/v1/students", json={"student_number": "AB-101", "first_name": "C", "last_name": "D", "class_name": "Y"}).json()
+    assert patch(client, f"/api/v1/students/{other['id']}", json={"student_number": "AB-100"}).status_code == 409
+    # The database itself refuses it too, independent of the service check.
+    db = _session()
+    try:
+        db.add(Student(student_number="Ab-100", first_name="x", last_name="y", class_name="z", is_active=True, created_at=utcnow(), updated_at=utcnow()))
+        with pytest.raises(IntegrityError):
+            db.flush()
+        db.rollback()
+    finally:
+        db.close()

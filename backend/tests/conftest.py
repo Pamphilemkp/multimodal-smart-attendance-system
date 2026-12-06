@@ -36,7 +36,10 @@ PASSWORD = "correct-horse-battery"
 @pytest.fixture
 def client(tmp_path):
     settings = get_settings()
-    settings.database_url = "sqlite:///" + (tmp_path / "test.db").as_posix()
+    # TEST_DATABASE_URL runs the suite against another engine (for example a throw-away PostgreSQL
+    # database that the tests may DROP and recreate). Unset, every test gets its own SQLite file.
+    external = os.environ.get("TEST_DATABASE_URL")
+    settings.database_url = external or "sqlite:///" + (tmp_path / "test.db").as_posix()
     settings.environment = "test"
     settings.camera_capture_delay_ms = 0
     settings.camera_timeout_seconds = 1
@@ -56,6 +59,8 @@ def client(tmp_path):
     reset_engine()
     import app.models  # noqa: F401
 
+    if external:
+        Base.metadata.drop_all(get_engine())
     Base.metadata.create_all(get_engine())
     adapter = ScriptedRecognitionAdapter()
     set_recognition_adapter(adapter)

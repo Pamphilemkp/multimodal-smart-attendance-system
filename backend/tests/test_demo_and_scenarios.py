@@ -25,6 +25,7 @@ def _env(tmp_path: Path, **extra) -> dict:
             "DATABASE_URL": "sqlite:///" + (tmp_path / "real.db").as_posix(),
             "DEMO_DATABASE_URL": "sqlite:///" + (tmp_path / "demo.db").as_posix(),
             "PYTHONWARNINGS": "ignore",
+            "DEMO_CREDENTIALS_FILE": (tmp_path / "demo-credentials.txt").as_posix(),
         }
     )
     env.update(extra)
@@ -73,9 +74,7 @@ def test_demo_init_is_isolated_idempotent_and_fictional(tmp_path):
     after = sqlite3.connect(demo).execute("SELECT password_hash FROM users WHERE email = 'demo.admin@example.com'").fetchone()[0]
     assert before == after, "re-running must not reset a password"
     assert "not printed here" in first.stdout
-    credentials = BACKEND / "data" / "demo-credentials.txt"
-    if credentials.exists():
-        credentials.unlink()  # written by the subprocess; it is gitignored, and removed so tests leave no residue
+    assert (tmp_path / "demo-credentials.txt").exists(), "credentials go to the temp folder, never to backend/data"
 
 
 def test_demo_commands_refuse_the_real_database(tmp_path):
@@ -142,3 +141,29 @@ def test_backup_and_rehearsal_work_on_a_copy_and_leave_the_original_untouched(tm
     assert "'students': 3" in result.stdout and "Foreign-key problems: 0" in result.stdout
     assert sqlite3.connect(source).execute("SELECT version_num FROM alembic_version").fetchone() == version_before
     assert sqlite3.connect(source).execute("SELECT COUNT(*) FROM students").fetchone() == (3,)
+
+
+def test_backup_verify_and_restore_round_trip(tmp_path):
+    source = tmp_path / "live.db"
+    env = {**os.environ, "ENVIRONMENT": "test", "DATABASE_URL": f"sqlite:///{source}"}
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True, capture_output=True)
+    with sqlite3.connect(source) as db:
+        db.execute("INSERT INTO students (student_number, first_name, last_name, class_name, is_active, created_at, updated_at) VALUES ('R1','A','B','Y',1,datetime('now'),datetime('now'))")
+    backup_file = tmp_path / "b.db"
+    made = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "backup", str(backup_file), "--db", str(source)], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    checked = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "verify", str(backup_file)], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert checked.returncode == 0 and "integrity_check=ok" in checked.stdout and "students=1" in checked.stdout
+    # Disaster: the live database loses its data.
+    with sqlite3.connect(source) as db:
+        db.execute("DELETE FROM students")
+    refused = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "restore", str(backup_file), "--db", str(source)], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert refused.returncode == 1 and sqlite3.connect(source).execute("SELECT COUNT(*) FROM students").fetchone() == (0,), "no overwrite without confirmation"
+    done = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "restore", str(backup_file), "--db", str(source), "--confirm-overwrite"], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sqlite3.connect(source).execute("SELECT student_number FROM students").fetchall() == [("R1",)]
+    assert list(tmp_path.glob("live.db.before-restore-*")), "the replaced database is kept aside"
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"not a database" * 100)
+    bad = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "restore", str(broken), "--db", str(source), "--confirm-overwrite"], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert bad.returncode == 1 and sqlite3.connect(source).execute("SELECT COUNT(*) FROM students").fetchone() == (1,)

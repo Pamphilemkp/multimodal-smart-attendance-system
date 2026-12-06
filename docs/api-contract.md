@@ -199,3 +199,12 @@ The summary counts active students, cards, face profiles, classrooms, active dev
 - `GET /api/v1/system/diagnostics` (administrator) -> list of checks with status ok/warn/fail/info/off/unknown.
 - Device routes accept an administrator cookie + CSRF + header `X-Simulated-Device: <device_id>` instead of `X-Device-Key`, only for active simulation-mode devices, never in production. Such scans are recorded with source `development_simulation`.
 - Device payloads include `last_heartbeat_at`; `link_state` may be `inactive`.
+
+## Locations (administrator writes, any signed-in user reads)
+
+- `GET /api/v1/locations/tree` nested University → Campus → Building → Floor → Room → Devices.
+- `GET|POST /api/v1/universities`, `PATCH /universities/{id}`, `POST /universities/{id}/deactivate|activate`.
+- `GET|POST /api/v1/campuses` (`university_id` required), same verbs.
+- `GET|POST /api/v1/floors` (`building_id`, `level`, `name`), same verbs; one floor per level per building.
+- Buildings take an optional `campus_id`; rooms (`/classrooms`) take an optional `floor_id` (must belong to the room's building). `POST /buildings/{id}/activate` and `POST /classrooms/{id}/activate` were added.
+- 409 when deactivating a parent with active children or a room with an active device; 404 when a parent is missing or inactive. Device payloads include `location_path`.

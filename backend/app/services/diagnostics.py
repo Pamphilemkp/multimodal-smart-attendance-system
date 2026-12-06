@@ -37,6 +37,7 @@ REQUIRED_INDEXES = {
     "uq_open_session_classroom": "One open session per room",
     "uq_open_session_class": "One open session per class",
     "uq_students_email_lower": "Unique student email (case-insensitive)",
+    "uq_students_number_upper": "Unique student number (case-insensitive)",
     "uq_rfid_one_active_per_student": "One active RFID card per student",
     "uq_student_class_active": "One active class membership per student and class",
     "uq_enrollment_active_course": "One active enrollment per student and course",
@@ -61,7 +62,9 @@ def _alembic_head() -> str | None:
 def _migration_state(db: Session) -> dict:
     head = _alembic_head()
     try:
-        current = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        # A savepoint, so a missing table cannot poison the surrounding PostgreSQL transaction.
+        with db.begin_nested():
+            current = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
     except Exception:
         current = None
     return {"current": current, "head": head, "up_to_date": bool(head and current == head)}
@@ -78,10 +81,14 @@ def _database_state(db: Session) -> dict:
     if engine.dialect.name == "sqlite":
         info["journal_mode"] = db.execute(text("PRAGMA journal_mode")).scalar()
         info["foreign_keys"] = bool(db.execute(text("PRAGMA foreign_keys")).scalar())
+    else:
+        info["foreign_keys"] = True  # PostgreSQL always enforces foreign keys
     names: set[str] = set()
     if engine.dialect.name == "sqlite":
         # SQLAlchemy cannot reflect expression indexes on SQLite, so ask the catalog directly.
         names = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type = 'index'"))}
+    elif engine.dialect.name == "postgresql":
+        names = {row[0] for row in db.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"))}
     else:
         inspector = inspect(engine)
         for table in inspector.get_table_names():

@@ -16,6 +16,7 @@ from tests.factories import open_manual_session
 from tests.fakes import make_tagged_png
 from tests.test_system import _card, _enroll, _student, _world
 
+FIRMWARE_DIR = Path(__file__).resolve().parents[2] / "hardware" / "esp32-controller"
 FIRMWARE = (Path(__file__).resolve().parents[2] / "hardware" / "esp32-controller" / "controller.ino").read_text(encoding="utf-8")
 BOUNDARY = "----attendanceFrame7a1c"
 
@@ -109,3 +110,31 @@ def test_display_messages_fit_a_16_character_lcd_and_every_code_has_feedback():
     # The firmware treats exactly one code as success and one as neutral. Everything else is a rejection.
     assert re.search(r'code == "FACE_VERIFIED" && created', FIRMWARE)
     assert re.search(r'code == "ALREADY_MARKED"', FIRMWARE)
+
+
+def _code_only(text: str) -> str:
+    """The sketch with // and /* */ comments removed, so a warning in a comment is not mistaken for a call."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?<!:)//[^\n]*", "", text)
+
+
+def test_firmware_never_disables_certificate_checking_or_falls_back_to_plain_http():
+    code = _code_only(FIRMWARE)
+    assert "setInsecure" not in code, "certificate validation must never be switched off"
+    assert "secureClient.setCACert(ROOT_CA_PEM)" in code
+    assert "http.begin(secureClient, url)" in code
+    # Plain http only when the build explicitly allows it, and never for an https:// URL.
+    assert re.search(r"ALLOW_INSECURE_HTTP && url\.startsWith\(\"http://\"\)", code)
+    assert "ALLOW_INSECURE_HTTP 0" in code
+    # A failed TLS request is a network error, and nothing prints the device key.
+    assert not re.search(r"Serial\.print(ln)?\([^)]*DEVICE_API_KEY", code)
+
+
+def test_example_config_defaults_to_https_and_keeps_secrets_out_of_git():
+    config = (Path(FIRMWARE_DIR) / "config.example.h").read_text(encoding="utf-8")
+    base = re.search(r'#define SERVER_BASE "([^"]+)"', config).group(1)
+    assert base.startswith("https://")
+    assert re.search(r"^// #define ALLOW_INSECURE_HTTP 1", config, re.M), "insecure mode must be opt-in and commented out"
+    assert "PASTE-THE-CA-CERTIFICATE" in config
+    ignore = (Path(FIRMWARE_DIR).parents[1] / ".gitignore").read_text(encoding="utf-8")
+    assert "config.h" in ignore

@@ -1,28 +1,24 @@
 # Final system audit
 
-Scope: full audit of the repository, with fixes made and verified where stated. Labels: VERIFIED, PARTIALLY VERIFIED, NOT TESTED.
+Labels: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAILED. See `final-testing-guide.md` for the commands.
 
-## Findings and what was done
-
-| # | Finding | Action | Status |
+| # | Area | Finding / action | Status |
 | --- | --- | --- | --- |
-| 1 | No DB-level uniqueness for emails, enrollments, memberships, active cards | Migration 0008 (guarded) + service checks | VERIFIED |
-| 2 | Student could hold two active enrollments in one course; no section transfer | Enroll 409 + `transfer` endpoint, UI uses it | VERIFIED |
-| 3 | Race conditions returned 500 | Savepoints, mapped to 409 | VERIFIED |
-| 4 | SQLite lock errors under parallel scans | WAL, busy_timeout | VERIFIED (SQLite) |
-| 5 | Simulator used a separate path from the terminal | Simulator now calls the device routes via `X-Simulated-Device`; auto-enroll removed; simulation devices only | VERIFIED (scenario 1b, e2e) |
-| 6 | Heartbeat conflated with last_seen | `/device/heartbeat`, `last_heartbeat_at`, inactive link state | VERIFIED |
-| 7 | Test recognizer could be installed in production | Production guard | VERIFIED |
-| 8 | No security headers | Middleware | VERIFIED |
-| 9 | No demo data separation or safe reset | `app.demo` with marker, own DB, refuses prod | VERIFIED |
-| 10 | No admin diagnostics | `/system/diagnostics` + page | VERIFIED |
-| 11 | No backup tool | `backup_db` | VERIFIED on a copy |
-| 12 | Student list unpaginated | pager | VERIFIED (e2e) |
-| 13 | Firmware had no camera path, heartbeat or retry | Controller rewritten | NOT TESTED on a board, request contract VERIFIED by tests |
-| 14 | Hardware docs mixed confirmed and assumed pins | Rewritten with TO BE CONFIRMED labels | n/a |
-
-## Remaining gaps (honest list)
-
-No Campus/Floor model; lecturer management UI is shallow; real face recognition never run in this audit; no real webcam test; no compile of any sketch; PostgreSQL untested; the owner's real database was unavailable so preservation is shown on a legacy-schema copy only; no liveness detection.
-
-See also: `database-integrity.md`, `final-testing-guide.md`, `production-readiness.md`, `../hardware/README.md`.
+| 1 | DB integrity | Partial unique indexes for e-mail, student number (both case-insensitive), active card, enrollment, memberships, lecturer assignments; race handling returns 409 | VERIFIED (SQLite, PostgreSQL) |
+| 2 | Existing data | Migrations skip an index rather than delete or merge; read-only `integrity_report` lists duplicates | VERIFIED on copies; **your real database NOT TESTED** (none present here) |
+| 3 | Section transfer | History and attendance preserved | VERIFIED |
+| 4 | Simulator | Uses the real device routes and services, no direct attendance insert | VERIFIED |
+| 5 | Test doubles | Not importable from `app/`, no route, e2e server refuses production | VERIFIED |
+| 6 | Locations | University > Campus > Building > Floor > Room > Device, CRUD, activate/deactivate rules, additive migration, UI | VERIFIED (API tests, browser test, migration on legacy copy) |
+| 7 | Real recognizer | Models install and load; real enroll/verify/reject paths run on public sample photos | PARTIALLY VERIFIED (pipeline yes; accuracy NOT TESTED) |
+| 8 | Accuracy / threshold | 0.363 is an uncalibrated default; no FAR/FRR measured | NOT TESTED |
+| 9 | Liveness | None implemented; documented as unprotected against photos and screens | FAILED (absent) |
+| 10 | Consent / revocation / retention | Consent required, revocation enforced at verification, no photos stored, encrypted embeddings, retention command | VERIFIED |
+| 11 | HTTPS backend side | Device protocol over TLS with chain and host checks, bad CA / host / expiry refused | VERIFIED (OpenSSL client) |
+| 12 | HTTPS on the ESP32 | Written, guarded by a test against `setInsecure`, not compiled | NOT TESTED |
+| 13 | PostgreSQL | Migration chain, downgrade, dump/restore, full test suite | VERIFIED on a throw-away PostgreSQL 16; SQLite→PostgreSQL data copy NOT TESTED |
+| 14 | Backups | online backup, verify, restore, script; off-host upload | PARTIALLY VERIFIED (off-host NOT TESTED) |
+| 15 | Bug found: manual sessions late in the day | Default 45-minute window wrapped past midnight and returned 422; now clamps to 23:59:59 | VERIFIED (unit test) |
+| 16 | Bug found: migration 0002 on PostgreSQL | SQLite-only default fixed | VERIFIED |
+| 17 | Firmware | Contract tests against backend; compile commands documented | compile NOT TESTED |
+| 18 | Production readiness | See `production-readiness.md` | NOT READY |

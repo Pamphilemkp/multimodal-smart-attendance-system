@@ -189,7 +189,7 @@ def test_timetable_resolution_conflict_and_duplicate_session(client, admin):
             "manual_reason": "Trying to open a second session",
         },
     )
-    assert duplicate.status_code == 409
+    assert duplicate.status_code == 409, duplicate.text
     pending = _scan(client, device["api_key"], "AAAA1111", "evt-slot")
     assert pending.json()["result_code"] == "VERIFICATION_PENDING"
     assert _image(client, device["api_key"], pending.json()["session_id"], "probe:AAA").json()["result_code"] == "FACE_VERIFIED"

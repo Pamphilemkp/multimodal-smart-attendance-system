@@ -72,6 +72,15 @@ def _email_taken(db: Session, email: str | None, exclude_id: int | None = None) 
     return db.scalar(stmt) is not None
 
 
+def _number_taken(db: Session, number: str | None, exclude_id: int | None = None) -> bool:
+    if not number:
+        return False
+    stmt = select(Student.id).where(func.upper(Student.student_number) == number.strip().upper())
+    if exclude_id is not None:
+        stmt = stmt.where(Student.id != exclude_id)
+    return db.scalar(stmt) is not None
+
+
 def _student_conflict(db: Session, exc: IntegrityError) -> AppError:
     text = str(getattr(exc, "orig", exc)).lower()
     if "email" in text:
@@ -83,6 +92,8 @@ def create_student(db: Session, data, actor_id: int) -> Student:
     department, program = _student_membership(db, data.department_id, data.program_id)
     if _email_taken(db, str(data.email).strip() if data.email else None):
         raise AppError("A student with this email already exists", 409)
+    if _number_taken(db, data.student_number):
+        raise AppError("Student number already exists", 409)
     legacy = (data.class_name or "").strip()
     if department is not None:
         legacy = department.name
@@ -115,6 +126,8 @@ def update_student(db: Session, student_id: int, data, actor_id: int) -> Student
     if student is None:
         raise AppError("Student not found", 404)
     changes = data.model_dump(exclude_unset=True)
+    if changes.get("student_number") and _number_taken(db, changes["student_number"], exclude_id=student.id):
+        raise AppError("Student number already exists", 409)
     if "email" in changes:
         changes["email"] = str(changes["email"]).strip().lower() if changes["email"] else None
         if _email_taken(db, changes["email"], exclude_id=student.id):
@@ -224,8 +237,34 @@ def _require_building(db: Session, building_id: int | None) -> None:
         raise AppError("Building not found", 404)
 
 
+def _require_campus(db: Session, campus_id: int | None) -> None:
+    if campus_id is None:
+        return
+    from app.models import Campus
+
+    campus = db.get(Campus, campus_id)
+    if campus is None or not campus.is_active:
+        raise AppError("Campus not found", 404)
+
+
+def _resolve_floor(db: Session, floor_id: int | None, building_id: int | None) -> int | None:
+    """A room's floor must be an active floor of the room's building. Returns the building id to store."""
+    if floor_id is None:
+        return building_id
+    from app.models import Floor
+
+    floor = db.get(Floor, floor_id)
+    if floor is None or not floor.is_active:
+        raise AppError("Floor not found", 404)
+    if building_id is not None and building_id != floor.building_id:
+        raise AppError("That floor belongs to a different building", 409)
+    return floor.building_id
+
+
 def create_building(db: Session, data, actor_id: int) -> Building:
+    _require_campus(db, data.campus_id)
     row = Building(
+        campus_id=data.campus_id,
         name=data.name.strip(),
         code=optional_short_code(data.code),
         is_active=True,
@@ -249,6 +288,15 @@ def update_building(db: Session, building_id: int, data, actor_id: int) -> Build
     if row is None:
         raise AppError("Building not found", 404)
     changes = data.model_dump(exclude_unset=True)
+    if changes.get("campus_id") is not None:
+        _require_campus(db, changes["campus_id"])
+    if "is_active" in changes:
+        from app.services.locations import set_building_active
+
+        wanted = changes.pop("is_active")
+        if wanted is not None and wanted != row.is_active:
+            set_building_active(db, building_id, wanted, actor_id)
+            row = db.get(Building, building_id)
     if "code" in changes:
         changes["code"] = optional_short_code(changes["code"])
     if "name" in changes and changes["name"]:
@@ -271,12 +319,9 @@ def deactivate_building(db: Session, building_id: int, actor_id: int) -> Buildin
     row = db.get(Building, building_id)
     if row is None:
         raise AppError("Building not found", 404)
-    row.is_active = False
-    row.updated_at = utcnow()
-    write_audit(db, actor_id, "building.deactivated", "building", row.id, {"code": row.code})
-    db.commit()
-    db.refresh(row)
-    return row
+    from app.services.locations import set_building_active
+
+    return set_building_active(db, building_id, False, actor_id)
 
 
 def list_buildings(db: Session) -> list[Building]:
@@ -285,11 +330,13 @@ def list_buildings(db: Session) -> list[Building]:
 
 def create_classroom(db: Session, data, actor_id: int) -> Classroom:
     _require_building(db, data.building_id)
+    building_id = _resolve_floor(db, data.floor_id, data.building_id)
     room = Classroom(
+        floor_id=data.floor_id,
         name=data.name.strip(),
         code=optional_short_code(data.code),
         location=(data.location or "").strip() or None,
-        building_id=data.building_id,
+        building_id=building_id,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -315,8 +362,19 @@ def update_classroom(db: Session, classroom_id: int, data, actor_id: int) -> Cla
         changes["code"] = optional_short_code(changes["code"])
     if "location" in changes:
         changes["location"] = (changes["location"] or "").strip() or None
+    if "is_active" in changes:
+        from app.services.locations import set_room_active
+
+        wanted = changes.pop("is_active")
+        if wanted is not None and wanted != room.is_active:
+            set_room_active(db, classroom_id, wanted, actor_id)
+            room = db.get(Classroom, classroom_id)
     if "building_id" in changes:
         _require_building(db, changes["building_id"])
+    if changes.get("floor_id") is not None:
+        changes["building_id"] = _resolve_floor(db, changes["floor_id"], changes.get("building_id", room.building_id))
+    elif changes.get("building_id") is not None and changes["building_id"] != room.building_id and "floor_id" not in changes:
+        changes["floor_id"] = None  # moving to another building drops a floor of the old one
     for key, value in changes.items():
         setattr(room, key, value.strip() if isinstance(value, str) else value)
     room.updated_at = utcnow()
@@ -335,12 +393,9 @@ def deactivate_classroom(db: Session, classroom_id: int, actor_id: int) -> Class
     room = db.get(Classroom, classroom_id)
     if room is None:
         raise AppError("Room not found", 404)
-    room.is_active = False
-    room.updated_at = utcnow()
-    write_audit(db, actor_id, "classroom.deactivated", "classroom", room.id, {"code": room.code})
-    db.commit()
-    db.refresh(room)
-    return room
+    from app.services.locations import set_room_active
+
+    return set_room_active(db, classroom_id, False, actor_id)
 
 
 def list_classrooms(db: Session, q: str | None, is_active: bool | None, sort: str, order: str, page: int, page_size: int):
@@ -371,6 +426,8 @@ def _require_classroom(db: Session, classroom_id: int | None) -> None:
 def device_payload(db: Session, device: DeviceNode) -> dict:
     runtime = get_runtime(db)
     room = db.get(Classroom, device.classroom_id) if device.classroom_id else None
+    from app.services.locations import location_path
+
     classes = []
     if device.classroom_id:
         classes = db.scalars(select(SchoolClass).where(SchoolClass.classroom_id == device.classroom_id)).all()
@@ -398,6 +455,7 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
         "name": device.name,
         "classroom_id": device.classroom_id,
         "classroom_code": room.code if room else None,
+        "location_path": location_path(db, room),
         "classroom_name": room.name if room else None,
         "room_name": room.name if room else None,
         "school_class_id": chosen_class.id if chosen_class is not None else None,

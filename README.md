@@ -346,3 +346,12 @@ cd frontend && node e2e/run.mjs                      # Playwright browser tests 
 ```
 
 The laptop simulator now uses the same device routes as the hardware. Admin page **System diagnostics** shows database, migration, index, recognizer and device health. Read `docs/final-system-audit.md`, `docs/database-integrity.md`, `docs/final-testing-guide.md`, `docs/production-readiness.md` and `hardware/README.md`. Hardware sketches are not compiled or run on boards.
+
+## Production and verification additions
+
+- **Before upgrading a real database:** `python -m app.scripts.backup_db backup`, `python -m app.scripts.integrity_report`, `python -m app.scripts.backup_db rehearse`. See `docs/database-integrity.md`.
+- **Locations page** (administrator): University → Campus → Building → Floor → Room; devices are assigned to a room.
+- **Real face recognition:** `python -m app.scripts.download_models models`; real tests and the FAR/FRR tool are in `docs/face-recognition.md`. Accuracy is unmeasured and there is no liveness protection.
+- **HTTPS, backups, PostgreSQL, restore:** `docs/production-readiness.md`, `deploy/`.
+- **Biometric retention:** `python -m app.scripts.biometric_retention --inactive-days N [--apply]`.
+- **Run the suite on PostgreSQL:** `TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest` (throw-away database only).
