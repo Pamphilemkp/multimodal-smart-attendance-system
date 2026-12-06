@@ -212,6 +212,35 @@ def deactivate_school_class(db: Session, class_id: int, actor_id: int) -> School
     return row
 
 
+def pack_school_classes(db: Session, rows: list[SchoolClass]) -> list[dict]:
+    """Ids and the room name the class edit form selects."""
+    room_ids = {row.classroom_id for row in rows if row.classroom_id is not None}
+    rooms: dict[int, Classroom] = {}
+    device_ids: dict[int, int] = {}
+    if room_ids:
+        rooms = {room.id: room for room in db.scalars(select(Classroom).where(Classroom.id.in_(room_ids))).all()}
+        for device in db.scalars(select(DeviceNode).where(DeviceNode.classroom_id.in_(room_ids)).order_by(DeviceNode.id)).all():
+            device_ids.setdefault(device.classroom_id, device.id)
+    packed = []
+    for row in rows:
+        room = rooms.get(row.classroom_id) if row.classroom_id is not None else None
+        packed.append(
+            {
+                "id": row.id,
+                "program_id": row.program_id,
+                "classroom_id": row.classroom_id,
+                "room_name": room.name if room is not None else None,
+                "device_id": device_ids.get(row.classroom_id) if row.classroom_id is not None else None,
+                "name": row.name,
+                "code": row.code,
+                "is_active": row.is_active,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            }
+        )
+    return packed
+
+
 def list_school_classes(db: Session, q: str | None, is_active: bool | None, page: int, page_size: int):
     stmt = select(SchoolClass)
     if is_active is not None:

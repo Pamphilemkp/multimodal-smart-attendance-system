@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../../../../lib/api";
+import {
+  departmentsForStudent,
+  mergeLoadedSelects,
+  programsForStudent,
+  studentFormFromRecord,
+} from "../../../../lib/editForms.mjs";
 import { useSession } from "../../../../components/Session";
 import { Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
 
@@ -22,50 +28,52 @@ export default function StudentDetailPage() {
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [identity, setIdentity] = useState(null);
+  const loadedStudent = useRef(null);
 
   async function load() {
     const [person, status] = await Promise.all([
       api(`/api/v1/students/${params.id}`),
       api(`/api/v1/students/${params.id}/face/status`),
     ]);
+    loadedStudent.current = person;
     setStudent(person);
     setFace(status);
-    setIdentity({
-      student_number: person.student_number,
-      first_name: person.first_name,
-      last_name: person.last_name,
-      email: person.email || "",
-      department_id: person.department_id ? String(person.department_id) : "",
-      program_id: person.program_id ? String(person.program_id) : "",
-    });
+    setIdentity(studentFormFromRecord(person));
   }
 
   useEffect(() => {
+    let cancelled = false;
+    loadedStudent.current = null;
     Promise.all([
       api(`/api/v1/students/${params.id}`),
       api(`/api/v1/students/${params.id}/face/status`),
     ])
       .then(([person, status]) => {
+        if (cancelled) return;
+        loadedStudent.current = person;
         setStudent(person);
         setFace(status);
-        setIdentity({
-          student_number: person.student_number,
-          first_name: person.first_name,
-          last_name: person.last_name,
-          email: person.email || "",
-          department_id: person.department_id ? String(person.department_id) : "",
-          program_id: person.program_id ? String(person.program_id) : "",
-        });
+        setIdentity(studentFormFromRecord(person));
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (!cancelled) setError(err.message);
+      });
     if (admin) {
       Promise.all([api("/api/v1/departments"), api("/api/v1/programs")])
         .then(([departmentRows, programRows]) => {
+          if (cancelled) return;
           setDepartments(departmentRows);
           setPrograms(programRows);
+          const person = loadedStudent.current;
+          if (person) setIdentity((current) => mergeLoadedSelects(current, person));
         })
-        .catch((err) => setError(err.message));
+        .catch((err) => {
+          if (!cancelled) setError(err.message);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [params.id, admin]);
 
   async function assign(event) {
@@ -139,6 +147,7 @@ export default function StudentDetailPage() {
                     first_name: identity.first_name,
                     last_name: identity.last_name,
                     email: identity.email,
+                    class_name: identity.class_name,
                     department_id: identity.department_id ? Number(identity.department_id) : null,
                     program_id: identity.program_id ? Number(identity.program_id) : null,
                   },
@@ -154,10 +163,28 @@ export default function StudentDetailPage() {
             <Field label="Email"><TextInput type="email" value={identity.email} onChange={(event) => setIdentity({ ...identity, email: event.target.value })} /></Field>
             <Field label="First name"><TextInput value={identity.first_name} onChange={(event) => setIdentity({ ...identity, first_name: event.target.value })} required /></Field>
             <Field label="Last name"><TextInput value={identity.last_name} onChange={(event) => setIdentity({ ...identity, last_name: event.target.value })} required /></Field>
+            <Field label="Class group" hint="Older text still stored on this student. Teaching groups such as cu111 are assigned under Academics.">
+              <TextInput value={identity.class_name} onChange={(event) => setIdentity({ ...identity, class_name: event.target.value })} />
+            </Field>
             <Field label="Department">
-              <SelectInput value={identity.department_id} onChange={(event) => setIdentity({ ...identity, department_id: event.target.value, program_id: "" })} required>
+              <SelectInput
+                value={identity.department_id}
+                onChange={(event) => {
+                  const department_id = event.target.value;
+                  setIdentity((current) => {
+                    if (!current || department_id === current.department_id) return current;
+                    const listed = departments.some((item) => String(item.id) === String(current.department_id));
+                    if (department_id === "" && current.department_id && !listed && departments.length === 0) return current;
+                    return { ...current, department_id, program_id: "" };
+                  });
+                }}
+                required
+              >
                 <option value="">Select a department</option>
-                {departments.filter((item) => item.is_active || String(item.id) === identity.department_id).map((item) => (
+                {identity.department_id && !departments.some((item) => String(item.id) === String(identity.department_id)) ? (
+                  <option value={identity.department_id}>{student.department_name || "Saved department"}</option>
+                ) : null}
+                {departmentsForStudent(departments, identity.department_id).map((item) => (
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </SelectInput>
@@ -165,7 +192,10 @@ export default function StudentDetailPage() {
             <Field label="Program">
               <SelectInput value={identity.program_id} onChange={(event) => setIdentity({ ...identity, program_id: event.target.value })}>
                 <option value="">No program</option>
-                {programs.filter((item) => !identity.department_id || String(item.department_id) === String(identity.department_id)).map((item) => (
+                {identity.program_id && !programsForStudent(programs, identity.department_id, identity.program_id).some((item) => String(item.id) === String(identity.program_id)) ? (
+                  <option value={identity.program_id}>{student.program_name || "Saved program"}</option>
+                ) : null}
+                {programsForStudent(programs, identity.department_id, identity.program_id).map((item) => (
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </SelectInput>

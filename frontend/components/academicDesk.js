@@ -5,6 +5,7 @@ import { useSession } from "./Session";
 import { Banner, Button, Empty, Field, SelectInput, ShortCode, TextInput } from "./ui";
 import { api } from "../lib/api";
 import { codeNameLabel, formatShortCode } from "../lib/codes.mjs";
+import { linkForm, recordForm, rowsForSelect, timetableForm } from "../lib/editForms.mjs";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const TABS = [
@@ -137,12 +138,7 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
   }
 
   function begin(row) {
-    const next = { ...blank };
-    fields.forEach((field) => {
-      const value = row[field.key];
-      next[field.key] = value == null ? "" : String(value);
-    });
-    setForm(next);
+    setForm(recordForm(blank, row, fields));
     setEditingId(row.id);
   }
 
@@ -157,14 +153,18 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
         </div>
         {visible.map((field) => {
           const options = field.optionsFor ? field.optionsFor(form) : field.options;
+          const optionList = options || [];
+          const currentValue = form[field.key] ?? "";
+          const hasCurrent = currentValue === "" || optionList.some(([value]) => String(value) === String(currentValue));
           return (
             <div key={field.key} className={field.wide ? "md:col-span-3" : undefined}>
               <Field label={field.label} hint={field.hint}>
                 {field.type === "select" ? (
-                  <SelectInput value={form[field.key] ?? ""} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} required={field.required}>
+                  <SelectInput value={currentValue} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} required={field.required}>
                     {!field.required && <option value="">Select</option>}
                     {field.required && <option value="">Select</option>}
-                    {(options || []).map(([value, label]) => (
+                    {!hasCurrent ? <option value={currentValue}>{currentValue}</option> : null}
+                    {optionList.map(([value, label]) => (
                       <option key={`${field.key}-${value}`} value={value}>{label}</option>
                     ))}
                   </SelectInput>
@@ -217,8 +217,10 @@ function CrudCard({ title, hint, columns, rows, empty, fields, blank, path, noun
   );
 }
 
-function optionRows(rows, label) {
-  return rows.filter((item) => item.is_active !== false).map((item) => [String(item.id), label(item)]);
+function optionRows(rows, label, selected) {
+  return rows
+    .filter((item) => item.is_active !== false || String(item.id) === String(selected))
+    .map((item) => [String(item.id), label(item)]);
 }
 
 function subjectLabel(item) {
@@ -269,6 +271,7 @@ export function AcademicDesk() {
       classes: classPage.items,
       courses: coursePage.items,
       students: studentPage.items,
+      staff: userPage.items,
       teachers: userPage.items.filter((item) => item.is_active),
       devices: devicePage.items,
       timetable: slots,
@@ -389,7 +392,7 @@ export function AcademicDesk() {
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.units, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.units, (item) => subjectLabel(item), form.academic_unit_id),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
@@ -419,7 +422,7 @@ export function AcademicDesk() {
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.departments, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.departments, (item) => subjectLabel(item), form.department_id),
             },
             { key: "degree_level", label: "Level", type: "select", required: true, options: LEVELS.filter(([value]) => value) },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
@@ -452,7 +455,7 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.departments, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.departments, (item) => subjectLabel(item), form.department_id),
             },
             {
               key: "program_id",
@@ -461,8 +464,13 @@ export function AcademicDesk() {
               numeric: true,
               optional: true,
               optionsFor: (form) => optionRows(
-                data.programs.filter((item) => !form.department_id || String(item.department_id) === String(form.department_id)),
+                data.programs.filter((item) =>
+                  !form.department_id
+                  || String(item.department_id) === String(form.department_id)
+                  || String(item.id) === String(form.program_id)
+                ),
                 (item) => subjectLabel(item),
+                form.program_id,
               ),
             },
             {
@@ -471,7 +479,7 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.semesters, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.semesters, (item) => subjectLabel(item), form.semester_id),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
@@ -510,7 +518,7 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: optionRows(data.programs, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.programs, (item) => subjectLabel(item), form.program_id),
             },
             {
               key: "device_id",
@@ -518,7 +526,9 @@ export function AcademicDesk() {
               type: "select",
               numeric: true,
               optional: true,
-              options: (data.devices || []).map((item) => [String(item.id), `${item.name} (${item.device_id})`]),
+              optionsFor: (form) => (data.devices || [])
+                .filter((item) => item.is_active !== false || String(item.id) === String(form.device_id))
+                .map((item) => [String(item.id), `${item.name} (${item.device_id})`]),
             },
             { key: "is_active", label: "Status", type: "select", editOnly: true, options: [["true", "Active"], ["false", "Inactive"]] },
           ]}
@@ -572,7 +582,7 @@ export function AcademicDesk() {
               type: "select",
               required: true,
               numeric: true,
-              options: optionRows(data.years, (item) => subjectLabel(item)),
+              optionsFor: (form) => optionRows(data.years, (item) => subjectLabel(item), form.academic_year_id),
             },
             { key: "term", label: "Term", type: "select", required: true, options: TERMS.filter(([value]) => value) },
             { key: "starts_on", label: "Starts", type: "date", required: true },
@@ -634,8 +644,6 @@ function LinkTable({ columns, rows, empty, onEdit, onRemove, noun }) {
 }
 
 function AssignmentDesk({ data, onChanged, setError, setNotice }) {
-  const activeClasses = data.classes.filter((item) => item.is_active);
-  const activeCourses = data.courses.filter((item) => item.is_active);
   const [member, setMember] = useState({ id: null, school_class_id: "", student_id: "" });
   const [enrollment, setEnrollment] = useState({ id: null, course_id: "", school_class_id: "", student_id: "" });
   const [teacher, setTeacher] = useState({ user_id: "", school_class_id: "", course_id: "" });
@@ -678,13 +686,13 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Class">
           <SelectInput value={member.school_class_id} onChange={(event) => setMember({ ...member, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+            {rowsForSelect(data.classes, member.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Student">
           <SelectInput value={member.student_id} onChange={(event) => setMember({ ...member, student_id: event.target.value })} required>
             <option value="">Select</option>
-            {data.students.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{personLabel(data.students, item.id)}</option>)}
+            {rowsForSelect(data.students, member.student_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : personLabel(data.students, item.id)}</option>)}
           </SelectInput>
         </Field>
         <div className="flex items-end gap-2">
@@ -695,7 +703,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
       <LinkTable
         rows={data.memberships}
         empty="No class memberships yet."
-        onEdit={(row) => setMember({ id: row.id, school_class_id: String(row.school_class_id), student_id: String(row.student_id) })}
+        onEdit={(row) => setMember(linkForm(row, ["school_class_id", "student_id"]))}
         noun="class membership"
         onRemove={(row) => save(`/api/v1/student-class-assignments/${row.id}`, "DELETE", undefined, "Class membership deleted.")}
         columns={[
@@ -728,19 +736,19 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Course">
           <SelectInput value={enrollment.course_id} onChange={(event) => setEnrollment({ ...enrollment, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
+            {rowsForSelect(data.courses, enrollment.course_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Class">
           <SelectInput value={enrollment.school_class_id} onChange={(event) => setEnrollment({ ...enrollment, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+            {rowsForSelect(data.classes, enrollment.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Student">
           <SelectInput value={enrollment.student_id} onChange={(event) => setEnrollment({ ...enrollment, student_id: event.target.value })} required>
             <option value="">Select</option>
-            {data.students.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.student_number}</option>)}
+            {rowsForSelect(data.students, enrollment.student_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : item.student_number}</option>)}
           </SelectInput>
         </Field>
         <div className="flex items-end gap-2">
@@ -751,7 +759,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
       <LinkTable
         rows={data.enrollments}
         empty="No enrollments yet."
-        onEdit={(row) => setEnrollment({ id: row.id, course_id: String(row.course_id), school_class_id: String(row.school_class_id), student_id: String(row.student_id) })}
+        onEdit={(row) => setEnrollment(linkForm(row, ["course_id", "school_class_id", "student_id"]))}
         noun="enrollment"
         onRemove={(row) => save(`/api/v1/enrollments/${row.id}`, "DELETE", undefined, "Enrollment deleted.")}
         columns={[
@@ -797,19 +805,19 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Lecturer">
           <SelectInput value={teacher.user_id} onChange={(event) => setTeacher({ ...teacher, user_id: event.target.value })} required>
             <option value="">Select</option>
-            {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name} · {item.role === "teacher" ? "Lecturer" : "Administrator"}</option>)}
+            {rowsForSelect(data.staff, teacher.user_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : `${item.full_name} · ${item.role === "teacher" ? "Lecturer" : "Administrator"}`}</option>)}
           </SelectInput>
         </Field>
         <Field label="Class">
           <SelectInput value={teacher.school_class_id} onChange={(event) => setTeacher({ ...teacher, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+            {rowsForSelect(data.classes, teacher.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : classLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Course">
           <SelectInput value={teacher.course_id} onChange={(event) => setTeacher({ ...teacher, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
+            {rowsForSelect(data.courses, teacher.course_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <div className="flex items-end"><Button type="submit">Assign lecturer</Button></div>
@@ -832,12 +840,12 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           <h2 className="md:col-span-3 font-semibold">Edit class assignment</h2>
           <Field label="Lecturer">
             <SelectInput value={classEdit.user_id} onChange={(event) => setClassEdit({ ...classEdit, user_id: event.target.value })} required>
-              {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
+              {rowsForSelect(data.staff, classEdit.user_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : item.full_name}</option>)}
             </SelectInput>
           </Field>
           <Field label="Class">
             <SelectInput value={classEdit.school_class_id} onChange={(event) => setClassEdit({ ...classEdit, school_class_id: event.target.value })} required>
-              {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+              {rowsForSelect(data.classes, classEdit.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : classLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <div className="flex items-end gap-2">
@@ -849,11 +857,11 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
       <LinkTable
         rows={data.teacherClasses}
         empty="No lecturer class assignments yet."
-        onEdit={(row) => setClassEdit({ id: row.id, user_id: String(row.user_id), school_class_id: String(row.school_class_id) })}
+        onEdit={(row) => setClassEdit(linkForm(row, ["user_id", "school_class_id"]))}
         noun="lecturer class assignment"
         onRemove={(row) => save(`/api/v1/teacher-class-assignments/${row.id}`, "DELETE", undefined, "Class assignment deleted.")}
         columns={[
-          { header: "Lecturer", render: (row) => teacherLabel(data.teachers, row.user_id) },
+          { header: "Lecturer", render: (row) => teacherLabel(data.staff, row.user_id) },
           { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
         ]}
       />
@@ -879,17 +887,17 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           <h2 className="md:col-span-4 font-semibold">Edit course assignment</h2>
           <Field label="Lecturer">
             <SelectInput value={courseEdit.user_id} onChange={(event) => setCourseEdit({ ...courseEdit, user_id: event.target.value })} required>
-              {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
+              {rowsForSelect(data.staff, courseEdit.user_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : item.full_name}</option>)}
             </SelectInput>
           </Field>
           <Field label="Course">
             <SelectInput value={courseEdit.course_id} onChange={(event) => setCourseEdit({ ...courseEdit, course_id: event.target.value })} required>
-              {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
+              {rowsForSelect(data.courses, courseEdit.course_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : subjectLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <Field label="Class">
             <SelectInput value={courseEdit.school_class_id} onChange={(event) => setCourseEdit({ ...courseEdit, school_class_id: event.target.value })} required>
-              {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+              {rowsForSelect(data.classes, courseEdit.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : classLabel(item)}</option>)}
             </SelectInput>
           </Field>
           <div className="flex items-end gap-2">
@@ -901,11 +909,11 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
       <LinkTable
         rows={data.teacherCourses}
         empty="No lecturer course assignments yet."
-        onEdit={(row) => setCourseEdit({ id: row.id, user_id: String(row.user_id), course_id: String(row.course_id), school_class_id: String(row.school_class_id) })}
+        onEdit={(row) => setCourseEdit(linkForm(row, ["user_id", "course_id", "school_class_id"]))}
         noun="lecturer course assignment"
         onRemove={(row) => save(`/api/v1/teacher-course-assignments/${row.id}`, "DELETE", undefined, "Course assignment deleted.")}
         columns={[
-          { header: "Lecturer", render: (row) => teacherLabel(data.teachers, row.user_id) },
+          { header: "Lecturer", render: (row) => teacherLabel(data.staff, row.user_id) },
           { header: "Course", render: (row) => subjectLabel(data.courses.find((item) => item.id === row.course_id)) },
           { header: "Class", render: (row) => classLabel(data.classes.find((item) => item.id === row.school_class_id)) },
         ]}
@@ -925,9 +933,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
     end_time: "08:45",
   };
   const [form, setForm] = useState(blank);
-  const activeClasses = data.classes.filter((item) => item.is_active);
-  const activeCourses = data.courses.filter((item) => item.is_active);
-  const chosenClass = activeClasses.find((item) => String(item.id) === String(form.school_class_id)) || null;
+  const chosenClass = data.classes.find((item) => String(item.id) === String(form.school_class_id)) || null;
 
   function clock(value) {
     return value.length === 5 ? `${value}:00` : value;
@@ -940,7 +946,7 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         onSubmit={async (event) => {
           event.preventDefault();
           setError("");
-          const chosen = activeClasses.find((item) => String(item.id) === String(form.school_class_id));
+          const chosen = data.classes.find((item) => String(item.id) === String(form.school_class_id));
           if (!chosen?.room_name) {
             setError("Add a room name on this class before scheduling it.");
             return;
@@ -973,19 +979,19 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
         <Field label="Course">
           <SelectInput value={form.course_id} onChange={(event) => setForm({ ...form, course_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeCourses.map((item) => <option key={item.id} value={item.id}>{subjectLabel(item)}</option>)}
+            {rowsForSelect(data.courses, form.course_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : subjectLabel(item)}</option>)}
           </SelectInput>
         </Field>
         <Field label="Class">
           <SelectInput value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })} required>
             <option value="">Select</option>
-            {activeClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}{item.room_name ? ` · Room ${item.room_name}` : ""}</option>)}
+            {rowsForSelect(data.classes, form.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : `${classLabel(item)}${item.room_name ? ` · Room ${item.room_name}` : ""}`}</option>)}
           </SelectInput>
         </Field>
         <Field label="Lecturer">
           <SelectInput value={form.teacher_user_id} onChange={(event) => setForm({ ...form, teacher_user_id: event.target.value })} required>
             <option value="">Select</option>
-            {data.teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
+            {rowsForSelect(data.staff, form.teacher_user_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? `Saved #${item.id}` : item.full_name}</option>)}
           </SelectInput>
         </Field>
         <p className="md:col-span-3 text-sm text-slate-600">
@@ -1028,21 +1034,13 @@ function TimetableDesk({ data, onChanged, setError, setNotice }) {
                   <td className="px-3 py-2">{subjectLabel(data.courses.find((row) => row.id === item.course_id))}</td>
                   <td className="px-3 py-2">{classLabel(data.classes.find((row) => row.id === item.school_class_id))}</td>
                   <td className="px-3 py-2">{data.classes.find((row) => row.id === item.school_class_id)?.room_name || "—"}</td>
-                  <td className="px-3 py-2">{teacherLabel(data.teachers, item.teacher_user_id)}</td>
+                  <td className="px-3 py-2">{teacherLabel(data.staff, item.teacher_user_id)}</td>
                   <td className="px-3 py-2">{item.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <button
                       type="button"
                       className="text-teal-800"
-                      onClick={() => setForm({
-                        id: item.id,
-                        course_id: String(item.course_id),
-                        school_class_id: String(item.school_class_id),
-                        teacher_user_id: String(item.teacher_user_id),
-                        day_of_week: String(item.day_of_week),
-                        start_time: String(item.start_time).slice(0, 5),
-                        end_time: String(item.end_time).slice(0, 5),
-                      })}
+                      onClick={() => setForm(timetableForm(item))}
                     >
                       Edit
                     </button>

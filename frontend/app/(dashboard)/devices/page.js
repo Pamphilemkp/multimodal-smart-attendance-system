@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
 import { Banner, Button, Empty, Field, LtrText, Modal, TextInput } from "../../../components/ui";
+import { deviceForm, rowsForSelect } from "../../../lib/editForms.mjs";
 import { deviceLinkLabel, isDeviceErrorEvent, isSimulationDevice } from "../../../lib/devices.mjs";
 import { formatCampusTime } from "../../../lib/hubPhase.mjs";
 
@@ -51,7 +52,7 @@ export default function DevicesPage() {
   async function load() {
     const [devices, classPage] = await Promise.all([
       api("/api/v1/devices?page_size=100"),
-      api("/api/v1/school-classes?page_size=200&is_active=true"),
+      api("/api/v1/school-classes?page_size=200"),
     ]);
     setRows(devices);
     setClasses(classPage.items);
@@ -60,7 +61,7 @@ export default function DevicesPage() {
   useEffect(() => {
     Promise.all([
       api("/api/v1/devices?page_size=100"),
-      api("/api/v1/school-classes?page_size=200&is_active=true"),
+      api("/api/v1/school-classes?page_size=200"),
     ])
       .then(([devices, classPage]) => {
         setRows(devices);
@@ -135,7 +136,7 @@ export default function DevicesPage() {
           <Field label="Class">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{classOptionLabel(item)}</option>)}
+              {rowsForSelect(classes, form.school_class_id).map((item) => <option key={item.id} dir="ltr" value={item.id}>{item._placeholder ? `Saved #${item.id}` : classOptionLabel(item)}</option>)}
             </select>
           </Field>
           <Field label="Mode">
@@ -168,7 +169,7 @@ export default function DevicesPage() {
                   <td className="px-3 py-2">{deviceLinkLabel(device)}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
-                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, school_class_id: classIdForDevice(device), device_mode: device.device_mode || "physical", camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing(deviceForm(device, classIdForDevice(device)))}>Edit</button>}
                     {admin && <button type="button" className="text-teal-800" onClick={async () => {
                       if (!window.confirm("Regenerate the API key? The previous key stops working immediately.")) return;
                       try {
@@ -227,7 +228,11 @@ export default function DevicesPage() {
           onSubmit={async (event) => {
             event.preventDefault();
             setError("");
-            const roomId = roomIdForClass(editing.school_class_id);
+            let roomId = roomIdForClass(editing.school_class_id);
+            const knownClass = classes.some((item) => String(item.id) === String(editing.school_class_id));
+            if (roomId === undefined && editing.school_class_id && !knownClass && editing.classroom_id) {
+              roomId = Number(editing.classroom_id);
+            }
             if (roomId === undefined) {
               setError("Add a room name on this class before assigning a device.");
               return;
@@ -253,6 +258,7 @@ export default function DevicesPage() {
           }}
         >
           <h2 className="md:col-span-2 font-semibold">Edit device</h2>
+          <Field label="Device id"><TextInput dir="ltr" value={editing.device_id || ""} readOnly /></Field>
           <Field label="Name"><TextInput value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></Field>
           <Field label="Mode">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.device_mode || "physical"} onChange={(event) => setEditing({ ...editing, device_mode: event.target.value })}>
@@ -263,7 +269,7 @@ export default function DevicesPage() {
           <Field label="Class">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.school_class_id} onChange={(event) => setEditing({ ...editing, school_class_id: event.target.value })}>
               <option value="">Unassigned</option>
-              {classes.map((item) => <option key={item.id} value={item.id}>{classOptionLabel(item)}</option>)}
+              {rowsForSelect(classes, editing.school_class_id).map((item) => <option key={item.id} value={item.id}>{item._placeholder ? (editing.school_class_label || `Saved #${item.id}`) : classOptionLabel(item)}</option>)}
             </select>
           </Field>
           <Field label="Camera capture URL">

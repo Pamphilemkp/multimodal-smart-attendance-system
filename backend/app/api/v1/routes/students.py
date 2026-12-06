@@ -43,6 +43,7 @@ def get_student(student_id: int, _: User = Depends(get_current_user), db: Sessio
     return catalog.student_detail(db, student)
 
 
+@router.put("/students/{student_id}", response_model=StudentOut)
 @router.patch("/students/{student_id}", response_model=StudentOut)
 def update_student(student_id: int, body: StudentUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return catalog.pack_student(db, catalog.update_student(db, student_id, body, user.id))

@@ -107,8 +107,6 @@ def update_student(db: Session, student_id: int, data, actor_id: int) -> Student
         department, program = _student_membership(db, department_id, program_id)
         changes["department_id"] = department.id if department else None
         changes["program_id"] = program.id if program else None
-        if department is not None and "class_name" not in changes:
-            changes["class_name"] = department.name
     for key, value in changes.items():
         if isinstance(value, str):
             value = value.strip()
@@ -356,6 +354,7 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
     classes = []
     if device.classroom_id:
         classes = db.scalars(select(SchoolClass).where(SchoolClass.classroom_id == device.classroom_id)).all()
+    chosen_class = classes[0] if len(classes) == 1 else (sorted(classes, key=lambda item: item.id)[0] if classes else None)
     seen = as_utc(device.last_seen_at)
     mode = (getattr(device, "device_mode", None) or "physical").strip().lower()
     if mode not in {"simulation", "physical"}:
@@ -378,6 +377,7 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
         "classroom_code": room.code if room else None,
         "classroom_name": room.name if room else None,
         "room_name": room.name if room else None,
+        "school_class_id": chosen_class.id if chosen_class is not None else None,
         "school_class_code": classes[0].code if len(classes) == 1 else None,
         "school_class_name": classes[0].name if len(classes) == 1 else None,
         "device_type": device.device_type,
@@ -551,6 +551,16 @@ def update_card(db: Session, card_id: int, data, actor_id: int) -> dict:
     if card is None:
         raise AppError("RFID card not found", 404)
     changes = data.model_dump(exclude_unset=True)
+    if "card_uid" in changes and changes["card_uid"]:
+        try:
+            uid = normalize_card_uid(changes["card_uid"])
+        except ValueError as exc:
+            raise AppError(str(exc), 422) from exc
+        if uid != card.card_uid:
+            taken = db.scalar(select(RFIDCard).where(RFIDCard.card_uid == uid, RFIDCard.id != card.id))
+            if taken is not None:
+                raise AppError("Card UID is already assigned", 409)
+            card.card_uid = uid
     if "student_id" in changes and changes["student_id"] is not None:
         student = db.get(Student, changes["student_id"])
         if student is None or not student.is_active:

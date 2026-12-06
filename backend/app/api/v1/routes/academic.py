@@ -56,12 +56,18 @@ def list_classes(
     db: Session = Depends(get_db),
 ):
     rows, total, page, page_size, pages = academic.list_school_classes(db, q, is_active, page, page_size)
-    return SchoolClassPage(items=rows, total=total, page=page, page_size=page_size, pages=pages)
+    return SchoolClassPage(
+        items=academic.pack_school_classes(db, rows),
+        total=total,
+        page=page,
+        page_size=page_size,
+        pages=pages,
+    )
 
 
 @router.post("/school-classes", response_model=SchoolClassOut, status_code=201)
 def create_class(body: SchoolClassIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.create_school_class(
+    row = academic.create_school_class(
         db,
         body.name,
         body.code,
@@ -70,11 +76,14 @@ def create_class(body: SchoolClassIn, user: User = Depends(require_admin), db: S
         body.room_name,
         body.device_id,
     )
+    return academic.pack_school_classes(db, [row])[0]
 
 
+@router.put("/school-classes/{class_id}", response_model=SchoolClassOut)
 @router.patch("/school-classes/{class_id}", response_model=SchoolClassOut)
 def update_class(class_id: int, body: SchoolClassUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.update_school_class(db, class_id, body.model_dump(exclude_unset=True), user.id)
+    row = academic.update_school_class(db, class_id, body.model_dump(exclude_unset=True), user.id)
+    return academic.pack_school_classes(db, [row])[0]
 
 
 @router.delete("/school-classes/{class_id}", status_code=204)
@@ -84,7 +93,8 @@ def delete_class(class_id: int, user: User = Depends(require_admin), db: Session
 
 @router.post("/school-classes/{class_id}/deactivate", response_model=SchoolClassOut)
 def deactivate_class(class_id: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return academic.deactivate_school_class(db, class_id, user.id)
+    row = academic.deactivate_school_class(db, class_id, user.id)
+    return academic.pack_school_classes(db, [row])[0]
 
 
 @router.get("/student-class-assignments", response_model=list[StudentClassOut])

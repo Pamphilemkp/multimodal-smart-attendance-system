@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
+import { cardForm, rowsForSelect } from "../../../lib/editForms.mjs";
 import { useSession } from "../../../components/Session";
 import { Banner, Button, Empty, Field, TextInput } from "../../../components/ui";
 
@@ -19,7 +20,7 @@ export default function RfidPage() {
   async function load() {
     const [cards, people] = await Promise.all([
       api("/api/v1/rfid-cards?page_size=100"),
-      api("/api/v1/students?page_size=100&is_active=true"),
+      api("/api/v1/students?page_size=200"),
     ]);
     setRows(cards);
     setStudents(people.items);
@@ -28,7 +29,7 @@ export default function RfidPage() {
   useEffect(() => {
     Promise.all([
       api("/api/v1/rfid-cards?page_size=100"),
-      api("/api/v1/students?page_size=100&is_active=true"),
+      api("/api/v1/students?page_size=200"),
     ])
       .then(([cards, people]) => {
         setRows(cards);
@@ -88,7 +89,7 @@ export default function RfidPage() {
           <Field label="Student">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.student_id} onChange={(event) => setForm({ ...form, student_id: event.target.value })} required>
               <option value="">Select</option>
-              {students.map((student) => (
+              {students.filter((student) => student.is_active).map((student) => (
                 <option key={student.id} value={student.id}>{student.student_number} · {student.first_name} {student.last_name}</option>
               ))}
             </select>
@@ -125,7 +126,7 @@ export default function RfidPage() {
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>
-                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: card.id, student_id: String(card.student_id), is_active: card.is_active })}>Edit</button>}
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing(cardForm(card))}>Edit</button>}
                     {admin && card.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(card.id)}>Deactivate</button>}
                     {admin && <button type="button" className="text-rose-700" onClick={() => remove(card)}>Delete</button>}
                   </td>
@@ -144,7 +145,7 @@ export default function RfidPage() {
             try {
               await api(`/api/v1/rfid-cards/${editing.id}`, {
                 method: "PATCH",
-                body: { student_id: Number(editing.student_id), is_active: editing.is_active },
+                body: { student_id: Number(editing.student_id), card_uid: editing.card_uid, is_active: editing.is_active },
               });
               setEditing(null);
               setNotice("RFID card updated.");
@@ -155,9 +156,16 @@ export default function RfidPage() {
           }}
         >
           <h2 className="md:col-span-3 font-semibold">Edit card</h2>
+          <Field label="Card UID">
+            <TextInput value={editing.card_uid} onChange={(event) => setEditing({ ...editing, card_uid: event.target.value })} required />
+          </Field>
           <Field label="Student">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.student_id} onChange={(event) => setEditing({ ...editing, student_id: event.target.value })} required>
-              {students.map((student) => <option key={student.id} value={student.id}>{student.student_number} · {student.first_name} {student.last_name}</option>)}
+              {rowsForSelect(students, editing.student_id).map((student) => (
+                <option key={student.id} value={student.id}>
+                  {student._placeholder ? (editing.student_label || `Saved #${student.id}`) : `${student.student_number} · ${student.first_name} ${student.last_name}`}
+                </option>
+              ))}
             </select>
           </Field>
           <label className="flex items-end gap-2 text-sm">

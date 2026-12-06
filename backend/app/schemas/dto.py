@@ -378,6 +378,7 @@ class DeviceOut(ORMModel):
     classroom_code: str | None = None
     classroom_name: str | None = None
     room_name: str | None = None
+    school_class_id: int | None = None
     school_class_code: str | None = None
     school_class_name: str | None = None
     device_type: str
@@ -409,6 +410,12 @@ class RFIDUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     is_active: bool | None = None
     student_id: int | None = None
+    card_uid: str | None = Field(default=None, max_length=128)
+
+    @field_validator("card_uid", mode="before")
+    @classmethod
+    def blank_uid(cls, value):
+        return _blank_to_none(value)
 
 
 class RFIDOut(ORMModel):
@@ -854,6 +861,7 @@ class SchoolClassOut(ORMModel):
     program_id: int | None = None
     classroom_id: int | None = None
     room_name: str | None = None
+    device_id: int | None = None
     name: str
     code: str
     is_active: bool
