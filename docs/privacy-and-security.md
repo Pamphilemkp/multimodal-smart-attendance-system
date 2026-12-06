@@ -25,7 +25,7 @@ Students who cannot or should not use biometrics still need a way to be marked p
 - Staff sessions are HttpOnly cookies. The access token expires (default 15 minutes). The refresh token expires (default 7 days) and is revoked on logout.
 - Cookie mutations require a double-submit CSRF token. Device calls use the API key and are exempt from that cookie.
 - Teachers read records, can record manual attendance, and can open or close a session only for a class and course they are assigned to. Administrators change enrollment, cards, devices, classes, courses, timetables, and settings, and can correct a record with a reason. A correction does not rewrite `rfid_scanned_at`.
-- Login is rate-limited. Errors shown to clients are short messages, not stack traces.
+- Login is rate-limited. Device scan, image, and capture routes are rate-limited per device. Errors shown to clients are short messages, not stack traces.
 - CORS origins come from `CORS_ORIGINS`. A wildcard origin is rejected because cookies are used.
 - `COOKIE_SECURE` must be true when the site is served over HTTPS.
 

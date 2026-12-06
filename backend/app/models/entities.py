@@ -101,6 +101,7 @@ class DeviceNode(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     classroom_id: Mapped[int | None] = mapped_column(ForeignKey("classrooms.id", ondelete="RESTRICT"), nullable=True, index=True)
     device_type: Mapped[str] = mapped_column(String(64), nullable=False, default="esp32_node")
+    device_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="physical", server_default="physical")
     camera_capture_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

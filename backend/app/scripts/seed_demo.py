@@ -291,6 +291,7 @@ def apply(db: Session) -> SeedReport:
             name="DEMO Room A reader",
             classroom_id=room.id,
             device_type="esp32_node",
+            device_mode="simulation",
             camera_capture_url=None,
             api_key_hash=hash_device_key(generate_device_api_key()),
             is_active=True,

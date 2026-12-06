@@ -71,7 +71,9 @@ def process_scan(
     device = db.get(DeviceNode, device_node_id)
     if device is None or not device.is_active:
         raise AppError("Device authentication failed", 401)
-    device.last_seen_at = scanned_at
+    # A laptop simulation is not a device call. last_seen_at moves only for a real device request.
+    if source != "development_simulation":
+        device.last_seen_at = scanned_at
     existing = db.scalar(
         select(DeviceEvent).where(DeviceEvent.device_node_id == device.id, DeviceEvent.event_id == event_id)
     )
@@ -193,7 +195,7 @@ def get_device_status(db: Session, session_id: int, device_node_id: int | None =
         raise AppError("Session not found", 404)
     if session.status == "pending" and _expired(session):
         return _complete(db, session, SESSION_EXPIRED, "Session expired")
-    return _from_session(session)
+    return _from_session(db, session)
 
 
 def staff_status(db: Session, session_id: int) -> dict:
@@ -209,7 +211,7 @@ def staff_status(db: Session, session_id: int) -> dict:
     school_class = db.get(SchoolClass, academic.school_class_id) if academic else None
     room = db.get(Classroom, academic.classroom_id) if academic else None
     scanned = session.rfid_scanned_at or session.created_at
-    base = _from_session(session).model_dump()
+    base = _from_session(db, session).model_dump()
     base.update(
         {
             "student_id": session.student_id,
@@ -240,7 +242,7 @@ def submit_image(db: Session, session_id: int, image_bytes: bytes, filename: str
     if device_node_id is not None and session.device_node_id != device_node_id:
         raise AppError("Session not found", 404)
     if session.status != "pending":
-        return _from_session(session)
+        return _from_session(db, session)
     if _expired(session):
         return _complete(db, session, SESSION_EXPIRED, "Session expired")
     runtime = get_runtime(db)
@@ -257,7 +259,7 @@ async def capture_and_verify(db: Session, session_id: int, device_node_id: int |
     if device_node_id is not None and session.device_node_id != device_node_id:
         raise AppError("Session not found", 404)
     if session.status != "pending":
-        return _from_session(session)
+        return _from_session(db, session)
     if _expired(session):
         return _complete(db, session, SESSION_EXPIRED, "Session expired")
     runtime = get_runtime(db)
@@ -271,7 +273,7 @@ async def capture_and_verify(db: Session, session_id: int, device_node_id: int |
         await asyncio.sleep(delay_ms / 1000)
     session = _session(db, session_id)
     if session.status != "pending":
-        return _from_session(session)
+        return _from_session(db, session)
     if _expired(session):
         return _complete(db, session, SESSION_EXPIRED, "Session expired")
     try:
@@ -450,13 +452,64 @@ def _complete(db: Session, session: VerificationSession, code: str, message: str
     session.face_similarity = score
     session.attendance_created = attendance_created
     db.commit()
-    return _from_session(session)
+    return _from_session(db, session)
 
 
-def _from_session(session: VerificationSession) -> DeviceStatusOut:
+def _place(db: Session, device: DeviceNode | None, academic: AttendanceSession | None):
+    class_code = None
+    course_name = None
+    room_name = None
+    if academic is not None:
+        course = db.get(Course, academic.course_id)
+        school_class = db.get(SchoolClass, academic.school_class_id)
+        room = db.get(Classroom, academic.classroom_id) if academic.classroom_id else None
+        return (
+            school_class.code if school_class else None,
+            course.name if course else None,
+            room.name if room else None,
+        )
+    if device is not None and device.classroom_id:
+        room = db.get(Classroom, device.classroom_id)
+        room_name = room.name if room else None
+        classes = db.scalars(select(SchoolClass).where(SchoolClass.classroom_id == device.classroom_id)).all()
+        if len(classes) == 1:
+            class_code = classes[0].code
+    return class_code, course_name, room_name
+
+
+def _context(db: Session, device: DeviceNode | None, student: Student | None, academic: AttendanceSession | None) -> dict:
+    enrolled = None
+    if student is not None and academic is not None:
+        enrolled = bool(student_matches_session(db, student.id, academic.course_id, academic.school_class_id))
+    class_code, course_name, room_name = _place(db, device, academic)
+    name = f"{student.first_name} {student.last_name}".strip() if student else None
+    return {
+        "student_name": name or None,
+        "student_number": student.student_number if student else None,
+        "enrolled": enrolled,
+        "school_class_code": class_code,
+        "course_name": course_name,
+        "room_name": room_name,
+        "face_enrolled": has_enrolled_face(db, student.id) if student is not None else None,
+    }
+
+
+def _apply_context(result: DeviceStatusOut, ctx: dict, *, pending: bool) -> DeviceStatusOut:
+    return result.model_copy(
+        update={
+            **ctx,
+            "state": result.status,
+            "face_verification_required": pending,
+            "image_required": pending,
+        }
+    )
+
+
+def _from_session(db: Session, session: VerificationSession) -> DeviceStatusOut:
     code = session.result_code or VERIFICATION_PENDING
-    return DeviceStatusOut(
-        status="pending" if session.status == "pending" else "completed",
+    status = "pending" if session.status == "pending" else "completed"
+    base = DeviceStatusOut(
+        status=status,
         result_code=code,
         display_message=session.result_message or display_for(code),
         session_id=session.id,
@@ -464,6 +517,11 @@ def _from_session(session: VerificationSession) -> DeviceStatusOut:
         attendance_created=bool(session.attendance_created),
         scanned_at=as_utc(session.rfid_scanned_at or session.created_at),
     )
+    student = db.get(Student, session.student_id)
+    academic = db.get(AttendanceSession, session.attendance_session_id) if session.attendance_session_id else None
+    device = db.get(DeviceNode, session.device_node_id)
+    pending = status == "pending" and code == VERIFICATION_PENDING and not _expired(session)
+    return _apply_context(base, _context(db, device, student, academic), pending=pending)
 
 
 def _status(code: str, message: str, scanned_at=None) -> DeviceStatusOut:
@@ -488,6 +546,11 @@ def _store(
     student_id: int | None = None,
     attendance_session_id: int | None = None,
 ) -> DeviceStatusOut:
+    device = db.get(DeviceNode, event.device_node_id)
+    student = db.get(Student, student_id) if student_id else None
+    academic = db.get(AttendanceSession, attendance_session_id) if attendance_session_id else None
+    pending = result.status == "pending" and result.result_code == VERIFICATION_PENDING
+    result = _apply_context(result, _context(db, device, student, academic), pending=pending)
     event.processing_status = "completed"
     event.result_code = result.result_code
     event.response_json = result.model_dump_json()

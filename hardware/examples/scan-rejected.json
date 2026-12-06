@@ -1,0 +1,19 @@
+{
+  "status": "completed",
+  "state": "completed",
+  "result_code": "STUDENT_NOT_FOUND",
+  "display_message": "Unknown card",
+  "session_id": null,
+  "expires_at": null,
+  "attendance_created": false,
+  "scanned_at": "2026-12-06T09:40:00+00:00",
+  "student_name": null,
+  "student_number": null,
+  "enrolled": null,
+  "school_class_code": null,
+  "course_name": null,
+  "room_name": "Lab 2",
+  "face_verification_required": false,
+  "image_required": false,
+  "face_enrolled": null
+}

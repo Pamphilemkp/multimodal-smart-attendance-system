@@ -1,0 +1,19 @@
+{
+  "status": "pending",
+  "state": "pending",
+  "result_code": "VERIFICATION_PENDING",
+  "display_message": "Look at camera",
+  "session_id": 15,
+  "expires_at": "2026-12-06T09:40:30+00:00",
+  "attendance_created": false,
+  "scanned_at": "2026-12-06T09:40:00+00:00",
+  "student_name": "Ada Lovelace",
+  "student_number": "S100",
+  "enrolled": true,
+  "school_class_code": "cu111",
+  "course_name": "Computer Networks",
+  "room_name": "Lab 2",
+  "face_verification_required": true,
+  "image_required": true,
+  "face_enrolled": true
+}

@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
 import { Banner, Button, Empty, Field, LtrText, Modal, TextInput } from "../../../components/ui";
+import { deviceLinkLabel, isDeviceErrorEvent, isSimulationDevice } from "../../../lib/devices.mjs";
+import { formatCampusTime } from "../../../lib/hubPhase.mjs";
 
-const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", camera_capture_url: "" };
+const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", device_mode: "physical", camera_capture_url: "" };
 
 function classOptionLabel(item) {
   const place = item.room_name ? item.room_name : "no room yet";
@@ -82,6 +84,7 @@ export default function DevicesPage() {
           device_id: form.device_id,
           name: form.name,
           device_type: form.device_type,
+          device_mode: form.device_mode,
           classroom_id: roomId,
           camera_capture_url: form.camera_capture_url || null,
         },
@@ -121,7 +124,7 @@ export default function DevicesPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold">Devices</h1>
-        <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class. If that class has no room yet, type the room name on the class in Academics. Online means a recent authenticated call.</p>
+        <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class. If that class has no room yet, type the room name on the class in Academics. A simulation device is the laptop hub and is not a connected terminal. Online means a physical device made a successful call inside the online window.</p>
       </div>
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
@@ -135,6 +138,12 @@ export default function DevicesPage() {
               {classes.map((item) => <option key={item.id} dir="ltr" value={item.id}>{classOptionLabel(item)}</option>)}
             </select>
           </Field>
+          <Field label="Mode">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.device_mode} onChange={(event) => setForm({ ...form, device_mode: event.target.value })}>
+              <option value="physical">Physical device</option>
+              <option value="simulation">Simulation device (laptop hub)</option>
+            </select>
+          </Field>
           <Field label="Camera capture URL">
             <TextInput value={form.camera_capture_url} onChange={(event) => setForm({ ...form, camera_capture_url: event.target.value })} placeholder="Leave empty until the firmware URL is confirmed" />
           </Field>
@@ -146,20 +155,41 @@ export default function DevicesPage() {
         <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Link</th><th /></tr>
+              <tr><th className="px-3 py-2">Device</th><th className="px-3 py-2">Class</th><th className="px-3 py-2">Mode</th><th className="px-3 py-2">Camera</th><th className="px-3 py-2">Last successful call</th><th className="px-3 py-2">Link</th><th /></tr>
             </thead>
             <tbody>
               {rows.items.map((device) => (
                 <tr key={device.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">{device.name}<div className="text-xs text-slate-500"><LtrText>{device.device_id}</LtrText></div></td>
                   <td className="px-3 py-2" dir="ltr">{placeLabel(device)}</td>
+                  <td className="px-3 py-2">{isSimulationDevice(device) ? "Simulation" : "Physical"}</td>
                   <td className="max-w-xs truncate px-3 py-2">{device.camera_capture_url || "Not set"}</td>
-                  <td className="px-3 py-2">{device.last_seen_at ? device.last_seen_at.replace("T", " ").slice(0, 19) : "Never"}</td>
-                  <td className="px-3 py-2">{device.online ? "Online" : "Not recently seen"}{device.is_active ? "" : " · inactive"}</td>
+                  <td className="px-3 py-2">{device.last_seen_at ? formatCampusTime(device.last_seen_at, "Asia/Nicosia") : "No successful device call"}</td>
+                  <td className="px-3 py-2">{deviceLinkLabel(device)}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
                     <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
-                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, school_class_id: classIdForDevice(device), camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
+                    {admin && <button type="button" className="text-teal-800" onClick={() => setEditing({ id: device.id, name: device.name, school_class_id: classIdForDevice(device), device_mode: device.device_mode || "physical", camera_capture_url: device.camera_capture_url || "", is_active: device.is_active })}>Edit</button>}
+                    {admin && <button type="button" className="text-teal-800" onClick={async () => {
+                      if (!window.confirm("Regenerate the API key? The previous key stops working immediately.")) return;
+                      try {
+                        const created = await api(`/api/v1/devices/${device.id}/rotate-key`, { method: "POST" });
+                        setSecret(created.api_key);
+                        setNotice("New API key. Copy it now. The database keeps only a hash.");
+                        await load();
+                      } catch (err) {
+                        setError(err.message);
+                      }
+                    }}>Regenerate key</button>}
                     {admin && device.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(device.id)}>Deactivate</button>}
+                    {admin && !device.is_active && <button type="button" className="text-slate-600" onClick={async () => {
+                      try {
+                        await api(`/api/v1/devices/${device.id}`, { method: "PATCH", body: { is_active: true } });
+                        setNotice("Device activated.");
+                        await load();
+                      } catch (err) {
+                        setError(err.message);
+                      }
+                    }}>Activate</button>}
                     {admin && <button type="button" className="text-rose-700" onClick={() => remove(device)}>Delete</button>}
                   </td>
                 </tr>
@@ -175,11 +205,20 @@ export default function DevicesPage() {
             <button type="button" className="text-slate-500" onClick={() => setEvents(null)}>Close</button>
           </div>
           {events.length === 0 && <p className="text-slate-500">No scans recorded for this device.</p>}
+          <h3 className="mt-3 font-medium">RFID events</h3>
           <ul className="space-y-1">
             {events.map((item) => (
-              <li key={item.id}>{item.created_at?.replace("T", " ").slice(0, 19)} · {item.event_type} · {item.result_code || item.processing_status}</li>
+              <li key={item.id}>{item.created_at_local || formatCampusTime(item.created_at, "Asia/Nicosia")} · {item.event_type} · {item.result_code || item.processing_status}</li>
             ))}
           </ul>
+          <h3 className="mt-3 font-medium">Errors</h3>
+          {events.filter(isDeviceErrorEvent).length === 0 && <p className="text-slate-500">No rejected scans in this list.</p>}
+          <ul className="space-y-1">
+            {events.filter(isDeviceErrorEvent).map((item) => (
+              <li key={`err-${item.id}`}>{item.created_at_local || formatCampusTime(item.created_at, "Asia/Nicosia")} · {item.result_code}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-slate-500">Times are Asia/Nicosia for display only.</p>
         </section>
       )}
       {editing && (
@@ -198,6 +237,7 @@ export default function DevicesPage() {
                 method: "PATCH",
                 body: {
                   name: editing.name,
+                  device_mode: editing.device_mode || "physical",
                   classroom_id: roomId,
                   clear_classroom: roomId == null,
                   camera_capture_url: editing.camera_capture_url || null,
@@ -214,6 +254,12 @@ export default function DevicesPage() {
         >
           <h2 className="md:col-span-2 font-semibold">Edit device</h2>
           <Field label="Name"><TextInput value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></Field>
+          <Field label="Mode">
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.device_mode || "physical"} onChange={(event) => setEditing({ ...editing, device_mode: event.target.value })}>
+              <option value="physical">Physical device</option>
+              <option value="simulation">Simulation device (laptop hub)</option>
+            </select>
+          </Field>
           <Field label="Class">
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={editing.school_class_id} onChange={(event) => setEditing({ ...editing, school_class_id: event.target.value })}>
               <option value="">Unassigned</option>

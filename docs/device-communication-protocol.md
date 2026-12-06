@@ -42,14 +42,26 @@ A known active card for an active student is accepted only when that device's cl
 ```json
 {
   "status": "pending",
+  "state": "pending",
   "result_code": "VERIFICATION_PENDING",
   "display_message": "Look at camera",
   "session_id": 15,
   "expires_at": "2026-12-04T09:40:30+00:00",
   "attendance_created": false,
-  "scanned_at": "2026-12-04T09:40:00+00:00"
+  "scanned_at": "2026-12-04T09:40:00+00:00",
+  "student_name": "Ada Lovelace",
+  "student_number": "S100",
+  "enrolled": true,
+  "school_class_code": "cu111",
+  "course_name": "Computer Networks",
+  "room_name": "Lab 2",
+  "face_verification_required": true,
+  "image_required": true,
+  "face_enrolled": true
 }
 ```
+
+`state` is the same word as `status` (`pending` or `completed`). `student_name` and `student_number` are present when the card is known. They are display fields. The response has no embedding and no photo. `enrolled` says whether that student is in the open class and its course. `school_class_code`, `course_name`, and `room_name` describe that session when one was resolved. `face_verification_required` and `image_required` are true only while the server is still waiting for one picture. `attendance_created` is true only when a row was stored.
 
 `scanned_at` is an additive field. Older firmware can ignore it. It is the server UTC time of this RFID request. The device must not send a timestamp, and a device clock is not accepted. A replay of an event stored before this field existed may omit `scanned_at` or send `null`.
 
@@ -63,7 +75,12 @@ An unknown card, an inactive card, or an inactive student:
   "session_id": null,
   "expires_at": null,
   "attendance_created": false,
-  "scanned_at": "2026-12-04T09:40:00+00:00"
+  "scanned_at": "2026-12-04T09:40:00+00:00",
+  "student_name": null,
+  "student_number": null,
+  "enrolled": null,
+  "face_verification_required": false,
+  "image_required": false
 }
 ```
 
@@ -77,9 +94,11 @@ The scan itself does not take a picture. Wait until you have shown `Look at came
 
 `GET /api/v1/device/sessions/{session_id}`
 
-Send the same `X-Device-Key`. The JSON shape is the same as the scan response. Poll about every 500 ms. Stop when `status` is `completed`. A session id from another device returns HTTP 404.
+Send the same `X-Device-Key`. The JSON shape is the same as the scan response. Read `state` (`pending` or `completed`), `expires_at`, `image_required`, `result_code`, and `attendance_created`. `image_required` is true only while the session is still waiting for a picture. Poll about every 500 ms. Stop when `state` is `completed`. A session id from another device returns HTTP 404.
 
 Polling after `expires_at` completes the session as `SESSION_EXPIRED` if it was still pending.
+
+Scan and image calls are rate-limited per device. HTTP 429 means wait for `Retry-After` and send the same `event_id` again. It does not create attendance.
 
 ## 3. Submit the face image
 
@@ -109,7 +128,9 @@ Header: the same `X-Device-Key`.
 
 No body. The server waits the configured delay, then sends HTTP GET to this device's `camera_capture_url`, with the configured timeout (default 8 seconds, `CAMERA_TIMEOUT_SECONDS`). If that URL is empty, the result is `CAMERA_ERROR` and `display_message` is `Camera not configured`. This path has been exercised in software with a fake camera. It has not been run against an ESP32-CAM.
 
-Both options return the same status JSON as the scan. `attendance_created` is true only for `FACE_VERIFIED`.
+Both options return the same status JSON as the scan. `attendance_created` is true only for a saved `FACE_VERIFIED` row.
+
+The capture request reads only the URL stored on that device. The server accepts `http` and `https`, rejects file URLs and other schemes, and rejects link-local and metadata hosts. When `CAMERA_ALLOWED_HOSTS` is set, the hostname must be in that list. Redirects are not followed. `usb://` is a camera attached to the server machine, not the ESP32. `/capture` is still not a confirmed ESP32-CAM path.
 
 Verification window: `expires_at` is absolute UTC. The default window is 30 seconds (`VERIFICATION_SESSION_SECONDS`, allowed range 5 to 300). An image that arrives after `expires_at` completes as `SESSION_EXPIRED`.
 
@@ -153,7 +174,7 @@ Physical firmware must never decide that attendance succeeded on its own. Only `
 | Firmware state | When | Green LED | Red LED | Buzzer |
 | --- | --- | --- | --- | --- |
 | `PENDING` | `VERIFICATION_PENDING`. Face verification is still required | off | off | optional short prompt |
-| `SUCCESS` | `FACE_VERIFIED` only | on for a few seconds | off | success pattern |
+| `SUCCESS` | `FACE_VERIFIED` and `attendance_created` true | on for a few seconds | off | success pattern |
 | `FAILURE` | `FACE_MISMATCH` and the other rejections listed below | off | on for a few seconds | failure pattern |
 | `NETWORK_ERROR` | The device cannot reach the server. This is a local firmware state. It is not a server `result_code` and it must not be sent back as one | off | blink | failure pattern |
 | `SESSION_CLOSED` | Server code `SESSION_CLOSED` | off | on for a few seconds | failure pattern |
@@ -169,7 +190,7 @@ While a session is pending, leave both LEDs off so a late red or green lamp is n
 | Situation | LCD | Green LED | Red LED | Buzzer |
 | --- | --- | --- | --- | --- |
 | `VERIFICATION_PENDING` | `display_message` | off | off | optional short prompt |
-| `FACE_VERIFIED` | `display_message` | on for a few seconds | off | success beep |
+| `FACE_VERIFIED` and `attendance_created` true | `display_message` | on for a few seconds | off | success beep |
 | `ALREADY_MARKED` | `display_message` | off | off | short neutral beep |
 | `STUDENT_NOT_FOUND` | `display_message` | off | on for a few seconds | failure beep |
 | `STUDENT_NOT_ENROLLED` | `display_message` | off | on for a few seconds | failure beep |
@@ -186,15 +207,23 @@ While a session is pending, leave both LEDs off so a late red or green lamp is n
 - One student can have one attendance row per attendance session. A second successful check in that same session returns `ALREADY_MARKED`. Older rows that were stored before sessions existed remain one per student, classroom, and school-local date.
 - The node does not mark attendance in its own memory as the source of truth. `attendance_created: true` is the confirmation.
 
-## 7. Optional serial line
+## 7. Serial lines
 
-Some builds send the UID from an Arduino to the PC over USB serial instead of Wi-Fi. That path is not the ESP32 protocol above.
+Two serial shapes exist. Neither one marks attendance.
+
+The controller line, from the Arduino sketch to the ESP32, is in [hardware/protocol/README.md](../hardware/protocol/README.md):
 
 - 115200 baud, 8 data bits, no parity, 1 stop bit, newline-terminated.
+- One line: `SCAN e17-4 A3B2914C`
+- The reader reuses that event id until the controller answers `ACK e17-4`.
+- A new card presentation gets a new event id. A network retry must not.
+
+The optional PC adapter is a different line. It is not the ESP32 protocol above.
+
 - One line: `RFID:A3B2914C`
 - The UID is normalized the same way.
 - The service then opens the same verification session. The camera step is unchanged.
-- This has not been run on the Arduino. Confirm the port, the line format, and level shifting before relying on it. See the hardware document.
+- This has not been run on the Arduino. Confirm the port, the line format, and level shifting before relying on it. The MFRC522 is 3.3 V. Direct connection of the Uno's 5 V SPI pins is not confirmed safe. See [hardware/README.md](../hardware/README.md).
 
 ## 8. Worked example
 

@@ -9,9 +9,22 @@ from sqlalchemy.orm import Session
 from app.core.codes import optional_short_code
 from app.core.errors import AppError
 from app.core.security import generate_device_api_key, hash_device_key, hash_password
-from app.core.timeutil import as_utc, utcnow
+from app.core.timeutil import as_utc, format_local, utcnow
 from app.core.uid import normalize_card_uid
-from app.models import AcademicUnit, Building, Classroom, Department, DeviceEvent, DeviceNode, Program, RFIDCard, RfidCardEvent, Student, User
+from app.models import (
+    AcademicUnit,
+    Building,
+    Classroom,
+    Department,
+    DeviceEvent,
+    DeviceNode,
+    Program,
+    RFIDCard,
+    RfidCardEvent,
+    SchoolClass,
+    Student,
+    User,
+)
 from app.services.audit import write_audit
 from app.services.listing import contains, paginate, sort_column
 from app.services.runtime import get_runtime
@@ -340,8 +353,23 @@ def _require_classroom(db: Session, classroom_id: int | None) -> None:
 def device_payload(db: Session, device: DeviceNode) -> dict:
     runtime = get_runtime(db)
     room = db.get(Classroom, device.classroom_id) if device.classroom_id else None
+    classes = []
+    if device.classroom_id:
+        classes = db.scalars(select(SchoolClass).where(SchoolClass.classroom_id == device.classroom_id)).all()
     seen = as_utc(device.last_seen_at)
-    online = bool(seen and (utcnow() - seen).total_seconds() <= runtime.device_online_seconds)
+    mode = (getattr(device, "device_mode", None) or "physical").strip().lower()
+    if mode not in {"simulation", "physical"}:
+        mode = "physical"
+    recent = bool(device.is_active and seen and (utcnow() - seen).total_seconds() <= runtime.device_online_seconds)
+    if mode == "simulation":
+        link_state = "simulation"
+        online = False
+    elif recent:
+        link_state = "online"
+        online = True
+    else:
+        link_state = "offline"
+        online = False
     return {
         "id": device.id,
         "device_id": device.device_id,
@@ -349,7 +377,12 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
         "classroom_id": device.classroom_id,
         "classroom_code": room.code if room else None,
         "classroom_name": room.name if room else None,
+        "room_name": room.name if room else None,
+        "school_class_code": classes[0].code if len(classes) == 1 else None,
+        "school_class_name": classes[0].name if len(classes) == 1 else None,
         "device_type": device.device_type,
+        "device_mode": mode,
+        "link_state": link_state,
         "camera_capture_url": device.camera_capture_url,
         "last_seen_at": device.last_seen_at,
         "online": online,
@@ -366,6 +399,7 @@ def create_device(db: Session, data, actor_id: int) -> tuple[dict, str]:
         name=data.name.strip(),
         classroom_id=data.classroom_id,
         device_type=data.device_type.strip(),
+        device_mode=data.device_mode,
         camera_capture_url=data.camera_capture_url,
         api_key_hash=hash_device_key(raw_key),
         is_active=True,
@@ -396,7 +430,7 @@ def update_device(db: Session, device_pk: int, data, actor_id: int) -> dict:
     if "classroom_id" in changes and changes["classroom_id"] is not None:
         _require_classroom(db, changes["classroom_id"])
         device.classroom_id = changes["classroom_id"]
-    for key in ("name", "device_type", "camera_capture_url", "is_active"):
+    for key in ("name", "device_type", "device_mode", "camera_capture_url", "is_active"):
         if key in changes:
             value = changes[key]
             setattr(device, key, value.strip() if isinstance(value, str) else value)
@@ -581,13 +615,26 @@ def card_history(db: Session, card_id: int) -> list[RfidCardEvent]:
     ).all()
 
 
-def device_events(db: Session, device_pk: int, limit: int = 20) -> list[DeviceEvent]:
+def device_events(db: Session, device_pk: int, limit: int = 20) -> list[dict]:
     device = db.get(DeviceNode, device_pk)
     if device is None:
         raise AppError("Device not found", 404)
-    return db.scalars(
+    runtime = get_runtime(db)
+    rows = db.scalars(
         select(DeviceEvent).where(DeviceEvent.device_node_id == device.id).order_by(DeviceEvent.created_at.desc()).limit(limit)
     ).all()
+    return [
+        {
+            "id": row.id,
+            "event_id": row.event_id,
+            "event_type": row.event_type,
+            "processing_status": row.processing_status,
+            "result_code": row.result_code,
+            "created_at": row.created_at,
+            "created_at_local": format_local(row.created_at, runtime.school_timezone),
+        }
+        for row in rows
+    ]
 
 
 def _rfid_event(db: Session, card: RFIDCard, action: str, actor_id: int, note: str | None) -> None:

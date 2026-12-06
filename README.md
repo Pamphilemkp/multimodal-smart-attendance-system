@@ -12,7 +12,7 @@ This repository is a monorepo:
 - `frontend/` is a Next.js App Router dashboard in JavaScript. It reads and writes only through the Python API. It does not have its own database.
 - `docs/` is the contract for software and for the electronics team.
 
-The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, and firmware. This software returns status codes. It does not drive GPIO. Physical integration is not complete and is not claimed as tested.
+The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, and firmware. Sketches and the serial line live in [hardware/README.md](hardware/README.md). This software returns status codes. It does not drive GPIO. Physical integration is not complete and is not claimed as tested.
 
 ## Test with your computer camera
 
@@ -326,6 +326,8 @@ Do not paste real secrets into issues, screenshots, or chat.
 - [docs/architecture.md](docs/architecture.md)
 - [docs/api-contract.md](docs/api-contract.md)
 - [docs/device-communication-protocol.md](docs/device-communication-protocol.md)
+- [docs/testing-hub.md](docs/testing-hub.md)
+- [hardware/README.md](hardware/README.md)
 - [docs/hardware-integration.md](docs/hardware-integration.md)
 - [docs/face-recognition.md](docs/face-recognition.md)
 - [docs/privacy-and-security.md](docs/privacy-and-security.md)

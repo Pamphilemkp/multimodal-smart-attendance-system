@@ -36,7 +36,7 @@ export default function OverviewPage() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">Today</h1>
         <p className="text-sm text-slate-500">
-          {data.school_today} · {data.timezone}. A device row is not treated as online; “seen recently” uses the last successful device call.
+          {data.school_today} · {data.timezone}. Seen recently counts physical devices with a successful call inside the online window. A simulation device is not a connected terminal.
         </p>
       </div>
       <Banner kind={data.recognition_operational ? "success" : "info"}>{data.recognition_message}</Banner>

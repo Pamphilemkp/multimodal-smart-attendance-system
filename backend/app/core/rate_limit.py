@@ -29,3 +29,22 @@ class LoginRateLimiter:
 
 
 login_rate_limiter = LoginRateLimiter()
+device_rate_limiter = LoginRateLimiter()
+
+
+def enforce_device_limit(device_pk: int, kind: str) -> None:
+    """Limit authenticated device scan and image calls. One process only."""
+    from fastapi import HTTPException
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if kind == "scan":
+        limit = settings.device_scan_rate_limit_attempts
+        window = settings.device_scan_rate_limit_window_seconds
+    else:
+        limit = settings.device_image_rate_limit_attempts
+        window = settings.device_image_rate_limit_window_seconds
+    allowed, retry_after = device_rate_limiter.allow(f"{kind}:{device_pk}", limit, window)
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many device requests", headers={"Retry-After": str(retry_after)})

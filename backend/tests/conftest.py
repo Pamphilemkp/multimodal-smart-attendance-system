@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.core.config import get_settings
-from app.core.rate_limit import login_rate_limiter
+from app.core.rate_limit import device_rate_limiter, login_rate_limiter
 from app.core.security import hash_password
 from app.core.timeutil import utcnow
 from app.db.base import Base
@@ -43,12 +43,16 @@ def client(tmp_path):
     settings.max_image_bytes = 5_000_000
     settings.dev_rfid_simulation = True
     settings.login_rate_limit_attempts = 1000
+    settings.device_scan_rate_limit_attempts = 1000
+    settings.device_image_rate_limit_attempts = 1000
+    settings.camera_allowed_hosts = ""
     settings.verification_session_seconds = 30
     settings.school_timezone = "Asia/Nicosia"
     settings.sface_cosine_threshold = 0.363
     settings.min_face_size_px = 50
     settings.min_blur_variance = 0
     login_rate_limiter.reset()
+    device_rate_limiter.reset()
     reset_engine()
     import app.models  # noqa: F401
 

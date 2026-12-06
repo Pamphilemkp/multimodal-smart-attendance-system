@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { describeCameraError } from "../lib/clientErrors.mjs";
 import { Button } from "./ui";
 
-export default function WebcamCapture({ onCapture, onClose }) {
+export default function WebcamCapture({ onCapture, onClose, onPhase }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const onPhaseRef = useRef(onPhase);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const [countdown, setCountdown] = useState(null);
@@ -20,6 +21,10 @@ export default function WebcamCapture({ onCapture, onClose }) {
     }
     if (videoRef.current) videoRef.current.srcObject = null;
   }
+
+  useEffect(() => {
+    onPhaseRef.current = onPhase;
+  }, [onPhase]);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,8 +48,12 @@ export default function WebcamCapture({ onCapture, onClose }) {
           await videoRef.current.play();
         }
         setReady(true);
+        if (!cancelled) onPhaseRef.current?.("CAMERA_READY");
       } catch (err) {
-        if (!cancelled) setError(describeCameraError(err));
+        if (!cancelled) {
+          setError(describeCameraError(err));
+          onPhaseRef.current?.("VERIFICATION_PENDING");
+        }
       }
     }
     start();
@@ -57,6 +66,7 @@ export default function WebcamCapture({ onCapture, onClose }) {
   async function capture() {
     setError("");
     setBusy(true);
+    onPhaseRef.current?.("CAPTURING_IMAGE");
     try {
       for (let step = 3; step >= 1; step -= 1) {
         setCountdown(step);
@@ -65,7 +75,8 @@ export default function WebcamCapture({ onCapture, onClose }) {
       setCountdown(null);
       const video = videoRef.current;
       if (!video || !video.videoWidth) {
-        setError("The camera disconnected before a frame could be captured.");
+        setError("The camera disconnected before a frame could be captured. Nothing was uploaded.");
+        onPhaseRef.current?.("VERIFICATION_PENDING");
         return;
       }
       const canvas = document.createElement("canvas");
@@ -97,7 +108,7 @@ export default function WebcamCapture({ onCapture, onClose }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-600">
-        Face the camera, keep one person in frame, and hold still. The browser only captures a frame. The server decides the match.
+        Position your face in the center of the preview. Keep one person in the frame and hold still through the countdown. This takes one fresh JPEG. The server decides the match.
       </p>
       {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{error}</p>}
       <div className="relative overflow-hidden rounded-xl bg-slate-950">

@@ -108,20 +108,30 @@ The response is always:
 ```json
 {
   "status": "pending",
+  "state": "pending",
   "result_code": "VERIFICATION_PENDING",
   "display_message": "Look at camera",
   "session_id": 15,
   "expires_at": "2026-12-04T09:40:30+00:00",
   "attendance_created": false,
-  "scanned_at": "2026-12-04T09:40:00+00:00"
+  "scanned_at": "2026-12-04T09:40:00+00:00",
+  "student_name": "Ada Lovelace",
+  "student_number": "S100",
+  "enrolled": true,
+  "school_class_code": "cu111",
+  "course_name": "Computer Networks",
+  "room_name": "Lab 2",
+  "face_verification_required": true,
+  "image_required": true,
+  "face_enrolled": true
 }
 ```
 
-`scanned_at` is additive. It is the server UTC time of the RFID request. The request body is unchanged and still rejects a client timestamp.
+`scanned_at` is the server UTC time of the RFID request. The request body is unchanged and still rejects a client timestamp. `state` matches `status`. Student fields are omitted as null when the card is unknown. `image_required` on the poll is true only while a picture is still required.
 
-`status` is `pending` or `completed`. Result codes and the firmware mapping are in [device-communication-protocol.md](device-communication-protocol.md).
+`status` is `pending` or `completed`. Result codes and the firmware mapping are in [device-communication-protocol.md](device-communication-protocol.md). A device row has `device_mode` `physical` or `simulation`. `online` is true only for a physical device with a recent successful device call. A simulation row is not reported as online.
 
-HTTP 401 means the key is missing or unknown. HTTP 403 means `device_id` does not match the key. HTTP 404 means the session belongs to another device. HTTP 422 means the JSON is invalid.
+HTTP 401 means the key is missing or unknown. HTTP 403 means `device_id` does not match the key. HTTP 404 means the session belongs to another device. HTTP 422 means the JSON is invalid. HTTP 429 means the device scan or image rate limit was hit. Capture fetches only the saved camera URL, and it rejects file URLs, unexpected schemes, link-local addresses, and metadata hosts.
 
 ## Staff verification
 

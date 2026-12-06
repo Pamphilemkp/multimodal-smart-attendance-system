@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.codes import normalize_short_code
 
@@ -22,6 +22,30 @@ def _blank_to_none(value):
     if isinstance(value, str) and not value.strip():
         return None
     return value
+
+
+def _device_mode(value: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned not in {"simulation", "physical"}:
+        raise ValueError("device_mode must be simulation or physical")
+    return cleaned
+
+
+def _camera_url(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    text = str(value).strip()
+    if text.startswith("usb://"):
+        return text
+    if text.startswith(("http://", "https://")):
+        from app.devices.cameras import CameraError, reject_unsafe_camera_url
+
+        try:
+            reject_unsafe_camera_url(text, resolve=False)
+        except CameraError as exc:
+            raise ValueError("Camera URL is not allowed") from exc
+        return text
+    raise ValueError("Camera URL must start with http://, https://, or usb://")
 
 
 def _optional_code(value: str | None) -> str | None:
@@ -300,6 +324,7 @@ class DeviceIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     classroom_id: int | None = None
     device_type: str = Field(default="esp32_node", min_length=1, max_length=64)
+    device_mode: str = "physical"
     camera_capture_url: str | None = Field(default=None, max_length=500)
 
     @field_validator("device_id")
@@ -311,15 +336,15 @@ class DeviceIn(BaseModel):
             raise ValueError("device_id may contain letters, numbers, dash, and underscore")
         return cleaned
 
+    @field_validator("device_mode")
+    @classmethod
+    def mode_ok(cls, value: str) -> str:
+        return _device_mode(value)
+
     @field_validator("camera_capture_url", mode="before")
     @classmethod
     def camera_url(cls, value):
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return None
-        text = str(value).strip()
-        if text.startswith(("http://", "https://", "usb://")):
-            return text
-        raise ValueError("Camera URL must start with http://, https://, or usb://")
+        return _camera_url(value)
 
 
 class DeviceUpdate(BaseModel):
@@ -327,19 +352,22 @@ class DeviceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     classroom_id: int | None = None
     device_type: str | None = Field(default=None, min_length=1, max_length=64)
+    device_mode: str | None = None
     camera_capture_url: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
     clear_classroom: bool = False
 
+    @field_validator("device_mode")
+    @classmethod
+    def mode_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _device_mode(value)
+
     @field_validator("camera_capture_url", mode="before")
     @classmethod
     def camera_url(cls, value):
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return None
-        text = str(value).strip()
-        if text.startswith(("http://", "https://", "usb://")):
-            return text
-        raise ValueError("Camera URL must start with http://, https://, or usb://")
+        return _camera_url(value)
 
 
 class DeviceOut(ORMModel):
@@ -349,7 +377,12 @@ class DeviceOut(ORMModel):
     classroom_id: int | None
     classroom_code: str | None = None
     classroom_name: str | None = None
+    room_name: str | None = None
+    school_class_code: str | None = None
+    school_class_name: str | None = None
     device_type: str
+    device_mode: str = "physical"
+    link_state: str = "offline"
     camera_capture_url: str | None
     last_seen_at: datetime | None
     online: bool
@@ -435,6 +468,22 @@ class DeviceStatusOut(BaseModel):
     expires_at: datetime | None = None
     attendance_created: bool = False
     scanned_at: datetime | None = None
+    state: str | None = None
+    student_name: str | None = None
+    student_number: str | None = None
+    enrolled: bool | None = None
+    school_class_code: str | None = None
+    course_name: str | None = None
+    room_name: str | None = None
+    face_verification_required: bool = False
+    image_required: bool = False
+    face_enrolled: bool | None = None
+
+    @model_validator(mode="after")
+    def fill_state(self) -> "DeviceStatusOut":
+        if not self.state:
+            object.__setattr__(self, "state", self.status)
+        return self
 
 
 class VerificationOut(DeviceStatusOut):
@@ -1082,10 +1131,11 @@ class RfidEventOut(ORMModel):
     created_at: datetime
 
 
-class DeviceEventOut(ORMModel):
+class DeviceEventOut(BaseModel):
     id: int
     event_id: str
     event_type: str
     processing_status: str
     result_code: str | None
     created_at: datetime
+    created_at_local: str | None = None

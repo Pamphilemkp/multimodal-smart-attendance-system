@@ -54,6 +54,12 @@ class Settings(BaseSettings):
 
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 60
+    device_scan_rate_limit_attempts: int = 60
+    device_scan_rate_limit_window_seconds: int = 60
+    device_image_rate_limit_attempts: int = 30
+    device_image_rate_limit_window_seconds: int = 60
+    # Comma-separated hostnames. Empty means any host that passes the SSRF checks.
+    camera_allowed_hosts: str = ""
 
     dev_rfid_simulation: bool = False
     rfid_serial_enabled: bool = False

@@ -46,6 +46,51 @@ def test_serial_loop_reconnects_and_dispatches():
     assert seen == ["ab-12"]
 
 
+def test_camera_url_blocks_metadata_link_local_and_other_schemes():
+    blocked = [
+        "file:///etc/passwd",
+        "ftp://camera.local/snap",
+        "gopher://camera.local/",
+        "http://169.254.169.254/latest/meta-data",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://user:secret@camera.local/snap",
+    ]
+    for url in blocked:
+        try:
+            capture_frame(url, 1, 1000)
+        except CameraError as exc:
+            assert exc.message == "Camera error"
+        else:
+            raise AssertionError(url)
+
+    def link_local(host, port):
+        return [(None, None, None, None, ("169.254.10.2", port))]
+
+    try:
+        capture_frame("http://camera.local/capture", 1, 1000, resolver=link_local)
+    except CameraError as exc:
+        assert exc.message == "Camera error"
+    else:
+        raise AssertionError("resolved link-local address was fetched")
+
+
+def test_camera_allowlist_rejects_other_hosts(monkeypatch):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    previous = settings.camera_allowed_hosts
+    settings.camera_allowed_hosts = "camera.example"
+    try:
+        try:
+            capture_frame("http://camera.local/capture", 1, 1000, resolver=lambda host, port: [])
+        except CameraError as exc:
+            assert exc.message == "Camera error"
+        else:
+            raise AssertionError("host outside the configured list was allowed")
+    finally:
+        settings.camera_allowed_hosts = previous
+
+
 def test_http_camera_validates_bytes():
     payload = make_tagged_png("noface")
 

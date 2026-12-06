@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import DevicePrincipal, get_current_device
+from app.core.rate_limit import enforce_device_limit
 from app.db.session import get_db
 from app.devices.cameras import read_upload
 from app.schemas.dto import DeviceStatusOut, RfidScanIn
@@ -14,9 +15,8 @@ router = APIRouter()
 @router.post("/rfid/scans", response_model=DeviceStatusOut)
 def rfid_scan(body: RfidScanIn, device: DevicePrincipal = Depends(get_current_device), db: Session = Depends(get_db)):
     if body.device_id != device.device_id:
-        from fastapi import HTTPException
-
         raise HTTPException(status_code=403, detail="device_id does not match the authenticated device")
+    enforce_device_limit(device.id, "scan")
     return process_scan(db, device.id, body.event_id, body.card_uid)
 
 
@@ -32,6 +32,7 @@ def post_image(
     device: DevicePrincipal = Depends(get_current_device),
     db: Session = Depends(get_db),
 ):
+    enforce_device_limit(device.id, "image")
     runtime = get_runtime(db)
     data = read_upload(image, runtime.max_image_bytes)
     return submit_image(db, session_id, data, image.filename, image.content_type, device.id)
@@ -39,4 +40,5 @@ def post_image(
 
 @router.post("/sessions/{session_id}/capture", response_model=DeviceStatusOut)
 async def capture(session_id: int, device: DevicePrincipal = Depends(get_current_device), db: Session = Depends(get_db)):
+    enforce_device_limit(device.id, "image")
     return await capture_and_verify(db, session_id, device.id)

@@ -8,6 +8,8 @@ import { Banner, Button, CodeName, Field, SelectInput, TextInput } from "../../.
 import { api } from "../../../../lib/api";
 import { describeRequestError } from "../../../../lib/clientErrors.mjs";
 import { codeNameLabel } from "../../../../lib/codes.mjs";
+import { deviceLinkLabel, isSimulationDevice } from "../../../../lib/devices.mjs";
+import { HUB_PHASE_TEXT, deviceLinkPhase, formatCampusTime, isNetworkFailure, phaseForScanResult } from "../../../../lib/hubPhase.mjs";
 import { badgeClass, explainResult } from "../../../../lib/results";
 
 const DISABLED = "Set DEV_RFID_SIMULATION=true in backend/.env and restart the API.";
@@ -44,6 +46,9 @@ export default function SimulatePage() {
   const [notice, setNotice] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState("READY");
+  const [events, setEvents] = useState([]);
+  const [zone, setZone] = useState("Asia/Nicosia");
 
   const loadCatalog = useCallback(async () => {
     const [courses, classes, devicePage, cardPage, sessions] = await Promise.all([
@@ -80,6 +85,7 @@ export default function SimulatePage() {
       .then(async (settings) => {
         const on = Boolean(settings.dev_rfid_simulation) && settings.environment !== "production";
         if (cancelled) return;
+        setZone(settings.school_timezone || "Asia/Nicosia");
         setProduction(settings.environment === "production");
         setEnabled(on);
         if (!on) return;
@@ -104,6 +110,22 @@ export default function SimulatePage() {
       setCameraOpen(false);
     };
   }, [loadCatalog]);
+
+  useEffect(() => {
+    const device = catalog.devices.find((item) => item.device_id === form.device_id);
+    if (!enabled || !device) return undefined;
+    let cancelled = false;
+    api(`/api/v1/devices/${device.id}/events`)
+      .then((rows) => {
+        if (!cancelled) setEvents(Array.isArray(rows) ? rows : []);
+      })
+      .catch((err) => {
+        if (!cancelled && isNetworkFailure(err)) setPhase("NETWORK_ERROR");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, form.device_id, catalog.devices, result]);
 
   function chooseSession(session) {
     setActive(session);
@@ -166,6 +188,7 @@ export default function SimulatePage() {
     setStudent(null);
     setCameraOpen(false);
     setBusy(true);
+    setPhase("RFID_SCANNING");
     const cardUid = form.card_choice || form.card_uid;
     try {
       const response = await api("/api/v1/dev/rfid/simulate", {
@@ -178,14 +201,37 @@ export default function SimulatePage() {
       });
       setResult(response);
       setForm((current) => ({ ...current, event_id: "" }));
+      setPhase(phaseForScanResult(response));
+      if (response.student_name) {
+        setStudent({
+          student_name: response.student_name,
+          student_number: response.student_number,
+          school_class_code: response.school_class_code,
+          course_name: response.course_name,
+          classroom_name: response.room_name,
+          face_enrolled: response.face_enrolled,
+          enrolled: response.enrolled,
+          rfid_scanned_at_local: formatCampusTime(response.scanned_at, zone),
+        });
+      }
       if (response.session_id) {
         const detail = await api(`/api/v1/verification/${response.session_id}`);
-        setStudent(detail);
+        setStudent((current) => ({
+          ...current,
+          ...detail,
+          enrolled: detail.enrolled ?? response.enrolled,
+        }));
       }
       if (response.result_code === "VERIFICATION_PENDING" && response.session_id) {
+        setPhase("VERIFICATION_PENDING");
         setCameraOpen(true);
       }
+      const device = catalog.devices.find((item) => item.device_id === form.device_id);
+      if (device) {
+        api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch(() => setEvents([]));
+      }
     } catch (err) {
+      setPhase(isNetworkFailure(err) ? "NETWORK_ERROR" : "REJECTED");
       setError(describeRequestError(err));
     } finally {
       setBusy(false);
@@ -194,15 +240,18 @@ export default function SimulatePage() {
 
   async function verifyBlob(blob) {
     if (!result?.session_id) return;
+    setPhase("VERIFYING_FACE");
     const body = new FormData();
     body.append("image", blob, "webcam.jpg");
     try {
       const response = await api(`/api/v1/verification/${result.session_id}/image`, { method: "POST", body });
       setResult(response);
       setCameraOpen(false);
+      setPhase(phaseForScanResult(response));
       const detail = await api(`/api/v1/verification/${result.session_id}`);
       setStudent(detail);
     } catch (err) {
+      setPhase(isNetworkFailure(err) ? "NETWORK_ERROR" : "REJECTED");
       setError(describeRequestError(err));
       throw err;
     }
@@ -375,15 +424,38 @@ export default function SimulatePage() {
         </div>
         {!admin && <p className="md:col-span-2 text-sm text-slate-600">Only an administrator can run the simulated scan. A lecturer can still open the session above. The device in that room will use it.</p>}
         <Field label="Device in the room">
-          <SelectInput value={form.device_id} onChange={(event) => setForm({ ...form, device_id: event.target.value })} required>
+          <SelectInput value={form.device_id} onChange={(event) => { setForm({ ...form, device_id: event.target.value }); setPhase("READY"); setEvents([]); }} required>
             <option value="">Select</option>
             {catalog.devices.map((device) => (
               <option key={device.id} value={device.device_id}>
-                {device.device_id} · {device.name} · {device.classroom_name || "no room"}
+                {device.device_id} · {device.name} · {device.classroom_name || "no room"} · {deviceLinkLabel(device)}
               </option>
             ))}
           </SelectInput>
         </Field>
+        {selectedDevice && (
+          <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+            <p className="font-medium">{deviceLinkLabel(selectedDevice)}</p>
+            <p dir="ltr">Class {classForDevice(selectedDevice, catalog.classes)}</p>
+            <p dir="ltr">Room {selectedDevice.room_name || selectedDevice.classroom_name || "No room on this device"}</p>
+            <p>
+              Last successful device call:{" "}
+              {selectedDevice.last_seen_at
+                ? `${formatCampusTime(selectedDevice.last_seen_at, zone)} (${zone}, display only)`
+                : "No successful device call"}
+            </p>
+            {isSimulationDevice(selectedDevice) ? (
+              <p>This record is for the laptop hub. It is not a physically connected terminal. A scan from this page does not mark it online.</p>
+            ) : (
+              <p>
+                {deviceLinkPhase(selectedDevice) === "DEVICE_OFFLINE"
+                  ? "DEVICE_OFFLINE: this physical device has no recent successful call. That label is the device link, not the result of pressing simulate."
+                  : "Online means a device call succeeded inside the online window. A database row by itself is not online."}
+              </p>
+            )}
+            <p className="text-slate-500">Hub state: {phase}. {HUB_PHASE_TEXT[phase]}</p>
+          </div>
+        )}
         <Field label="Registered card">
           <SelectInput
             value={form.card_choice}
@@ -435,7 +507,14 @@ export default function SimulatePage() {
             {student.classroom_name || "Room"}
           </p>
           <p className="text-slate-600">{student.face_enrolled ? "Enrolled face is on file for this student." : "No enrolled face. A picture of this person cannot match."}</p>
-          <p className="text-slate-500">Scan time {student.rfid_scanned_at_local || "recorded by the server"} (campus timezone).</p>
+          <p className="text-slate-600">
+            {student.enrolled === true
+              ? "Enrolled in the open class and course."
+              : student.enrolled === false
+                ? "Not enrolled in the open class and course."
+                : "Enrollment is reported when an open session was checked."}
+          </p>
+          <p className="text-slate-500">Scan time {student.rfid_scanned_at_local || formatCampusTime(result?.scanned_at, zone) || "recorded by the server"} ({zone}, display only). The stored time is the server UTC clock.</p>
         </section>
       )}
 
@@ -445,29 +524,54 @@ export default function SimulatePage() {
           {student?.face_enrolled === false && (
             <Banner kind="info">This student has no enrolled face. The picture will be checked and will not match. Enroll a face on the student page first if you want a saved attendance row.</Banner>
           )}
-          <WebcamCapture onCapture={verifyBlob} onClose={() => setCameraOpen(false)} />
+          <WebcamCapture onCapture={verifyBlob} onClose={() => setCameraOpen(false)} onPhase={setPhase} />
         </section>
       )}
 
       {result && (
         <section className="space-y-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
           <h2 className="font-semibold">Result</h2>
+          <p className="text-sm text-slate-600">Hub state {phase}. {HUB_PHASE_TEXT[phase]}</p>
           <div className="flex flex-wrap items-center gap-2">
             <span className={`rounded-full px-2 py-0.5 text-xs ${badgeClass(result.result_code)}`}>{result.result_code}</span>
+            <span className="text-slate-500">attendance_created {result.attendance_created ? "true" : "false"}</span>
           </div>
           <p className="text-base text-slate-900">{explainResult(result.result_code, result.display_message)}</p>
-          <Banner kind={result.attendance_created ? "success" : "info"}>
-            {result.attendance_created
+          <Banner kind={result.attendance_created && result.result_code === "FACE_VERIFIED" ? "success" : "info"}>
+            {result.attendance_created && result.result_code === "FACE_VERIFIED"
               ? "Attendance was saved for the student on this card."
               : "No attendance record was saved."}
           </Banner>
           <p className="text-slate-500">
-            Verification session {result.session_id || "none"} · scanned_at {result.scanned_at || "not returned"}
+            Verification session {result.session_id || "none"} · scanned_at {result.scanned_at || "not returned"} (server UTC)
+            {result.face_verification_required ? " · face verification required" : ""}
+            {result.image_required ? " · image still required" : ""}
           </p>
         </section>
       )}
+
+      <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 text-sm">
+        <h2 className="font-semibold">Recent events</h2>
+        <p className="mt-1 text-slate-500">Times below are {zone} for display only. The official time stays the server UTC value on the event.</p>
+        {events.length === 0 && <p className="mt-2 text-slate-500">No scans for the selected device yet.</p>}
+        <ul className="mt-2 space-y-1">
+          {events.map((item) => (
+            <li key={item.id} dir="ltr">
+              {item.created_at_local || formatCampusTime(item.created_at, zone)} · {item.event_type} · {item.result_code || item.processing_status}
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
+}
+
+function classForDevice(device, classes) {
+  const matches = classes.filter((item) => item.classroom_id && item.classroom_id === device.classroom_id);
+  if (device.school_class_code) return `${device.school_class_code}${device.school_class_name ? ` · ${device.school_class_name}` : ""}`;
+  if (matches.length === 1) return `${matches[0].code} · ${matches[0].name}`;
+  if (matches.length > 1) return matches.map((item) => item.code).join(", ");
+  return "No class on this room yet";
 }
 
 function deviceForSession(session, devices) {

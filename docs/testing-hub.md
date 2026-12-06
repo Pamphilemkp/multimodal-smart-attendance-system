@@ -22,9 +22,12 @@ Create these records if they are not there yet. Names are enough for a faculty, 
    - Under **Open a manual session**, choose the class and the course, and the date. Leave the date empty to use today in the school timezone. Write a reason of at least 8 characters. An administrator can also choose the lecturer. Press **Open manual session**. The room and the device come from the class.
    - The page then shows that the session is open, the class code, the course, the room, the date, and the device assigned to that room. The present count stays at the number of people already saved. A new session starts at zero.
    - A second open session for that class, or in its room, is refused.
-8. Under **Present a card**, the device should already be the one in that class's room. Choose the registered card, or type its UID. Press **Simulate RFID scan**.
-9. If the card, the class, and the enrollment are accepted, the page shows the student name returned by the server and opens the laptop camera. Allow the browser prompt. Press **Capture and verify**. The preview counts down from 3 and sends one JPEG. The request carries the verification session id only.
-10. Read the result in the words on the page. **It matches** and the green note mean attendance was saved. **It does not match** means it was not saved.
+8. Under **Present a card**, select a registered device. The page shows the class, the room, whether that row is a **simulation device** or a **physical device**, and the last successful device call. A row is not online because it exists. **Online** means a physical device made a successful call inside the online window. A simulation device is the laptop stand-in. It is not a physically connected terminal, and a scan from this page does not mark it online. **DEVICE_OFFLINE** on a physical row means that board has no recent call. It is not the result of pressing the scan button.
+9. Choose the registered card, or type its UID. There is no student picker. Press **Simulate RFID scan**. The request is the same attendance service as `POST /api/v1/device/rfid/scans`. The browser does not receive a device API key.
+10. The page shows the student the server resolved, whether they are enrolled in the open class and course, and the open session. Hub labels follow the real response and the camera: `READY`, `RFID_SCANNING`, `STUDENT_IDENTIFIED`, `VERIFICATION_PENDING`, `CAMERA_READY`, `CAPTURING_IMAGE`, `VERIFYING_FACE`, `FACE_VERIFIED`, `ATTENDANCE_RECORDED`, `REJECTED`, `SESSION_EXPIRED`. `NETWORK_ERROR` means the browser could not reach the API. The page does not invent a success. `ATTENDANCE_RECORDED` is shown only when the server result is `FACE_VERIFIED` and `attendance_created` is true.
+11. On `VERIFICATION_PENDING` the laptop camera opens. Allow the browser prompt. The preview asks you to position one face. Press **Capture and verify**. The preview counts down from 3 and sends one JPEG. The request carries the verification session id only.
+12. Read the result in the words on the page and the `attendance_created` flag. **It matches** together with a saved row means attendance was saved. **It does not match** means it was not saved.
+13. Recent events list the server timestamps in `Asia/Nicosia` (or `SCHOOL_TIMEZONE` when that was changed) for display only. The official time remains the server UTC clock.
 
 Closing the camera, finishing the check, or leaving the page stops the camera.
 
@@ -92,7 +95,9 @@ The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Anot
 | Camera permission was denied | Allow the camera for this site, then try again. Nothing was uploaded. |
 | No camera was found | This computer has no camera the browser can open. |
 | The camera is unavailable | It is disconnected or another program is using it. |
-| The server could not be reached | The API is not running on port 8000. |
+| The server could not be reached | The browser could not reach the API. The hub label is `NETWORK_ERROR`. |
+| DEVICE_OFFLINE | A physical device has no recent successful call. The laptop scan does not use this label as its own result. |
+| Simulation device | The selected row is the laptop hub, not a connected terminal. |
 
 Only a saved row is attendance. A green browser message is not enough by itself: the page also says whether a record was saved. The server field `attendance_created` is true only when the row exists.
 
@@ -124,4 +129,6 @@ None of the following has been run on the boards for this repository.
 - LCD text, the red LED, the green LED, and the buzzer on a real node.
 - A face threshold measured from this school's own photos. The configured starting point is `0.363`. It has not been lowered for this test, and it is not a measured error rate.
 
-The laptop path is the stand-in until those checks are done on a bench. Details and the wiring tables are in [hardware-integration.md](hardware-integration.md).
+The laptop path is the stand-in until those checks are done on a bench. The sketches, the `SCAN` line, and the lamp table are in [hardware/README.md](../hardware/README.md). Wiring notes that are still unconfirmed are also in [hardware-integration.md](hardware-integration.md).
+
+Camera permission denied, no camera, and a disconnected camera are states of this page. They upload nothing. They were not exercised in a browser for this document unless a later report says a browser was driven.

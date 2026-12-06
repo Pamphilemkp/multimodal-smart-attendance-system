@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import socket
 from urllib.parse import urlparse
 
 import cv2
@@ -13,6 +15,19 @@ from app.core.errors import ImageRejected
 
 logger = logging.getLogger(__name__)
 
+# Hostnames that serve cloud instance metadata. A camera URL must not point at them.
+_METADATA_HOSTS = frozenset(
+    {
+        "metadata",
+        "metadata.google.internal",
+        "metadata.google.com",
+        "metadata.azure.com",
+        "instance-data",
+        "instance-data.ec2.internal",
+    }
+)
+_METADATA_IPS = frozenset({ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")})
+
 
 class CameraError(Exception):
     def __init__(self, message: str):
@@ -20,11 +35,79 @@ class CameraError(Exception):
         super().__init__(message)
 
 
-def capture_frame(url: str | None, timeout: float, max_bytes: int, client: httpx.Client | None = None) -> bytes:
+def _blocked_ip(value: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if ip.is_link_local or ip in _METADATA_IPS:
+        return True
+    return False
+
+
+def _allowed_hosts() -> set[str]:
+    from app.core.config import get_settings
+
+    raw = getattr(get_settings(), "camera_allowed_hosts", "") or ""
+    return {item.strip().lower().rstrip(".") for item in raw.split(",") if item.strip()}
+
+
+def reject_unsafe_camera_url(url: str, *, resolve: bool = True, resolver=None) -> None:
+    """Reject file URLs, other schemes, link-local addresses, and metadata hosts.
+
+    ``usb://`` is a local camera index on this machine, not a network fetch.
+    Network capture is http or https only. When ``CAMERA_ALLOWED_HOSTS`` is set,
+    the hostname must be in that list. The device row is still the only URL the
+    server fetches. DNS failures are left to the HTTP client. A resolved
+    link-local address is rejected.
+    """
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    if scheme == "usb":
+        return
+    if scheme not in {"http", "https"}:
+        raise CameraError("Camera error")
+    if parsed.username or parsed.password:
+        raise CameraError("Camera error")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in _METADATA_HOSTS or host.endswith(".metadata.google.internal"):
+        logger.info("Camera URL rejected")
+        raise CameraError("Camera error")
+    if _blocked_ip(host):
+        logger.info("Camera URL rejected host=%s", host)
+        raise CameraError("Camera error")
+    allowed = _allowed_hosts()
+    if allowed and host not in allowed:
+        logger.info("Camera URL host is not configured host=%s", host)
+        raise CameraError("Camera error")
+    if not resolve:
+        return
+    lookup = resolver or socket.getaddrinfo
+    port = parsed.port or (443 if scheme == "https" else 80)
+    try:
+        infos = lookup(host, port)
+    except socket.gaierror:
+        return
+    for info in infos:
+        address = info[4][0].split("%", 1)[0]
+        if _blocked_ip(address):
+            logger.info("Camera URL resolved to a blocked address host=%s", host)
+            raise CameraError("Camera error")
+
+
+def capture_frame(
+    url: str | None,
+    timeout: float,
+    max_bytes: int,
+    client: httpx.Client | None = None,
+    resolver=None,
+) -> bytes:
     if not url:
         raise CameraError("Camera not configured")
     if url.startswith("usb://"):
         return _capture_usb(url, max_bytes)
+    # A test double skips live DNS. The hostname and scheme are still checked.
+    reject_unsafe_camera_url(url, resolve=client is None, resolver=resolver)
     if url.startswith("http://") or url.startswith("https://"):
         return _capture_http(url, timeout, max_bytes, client)
     raise CameraError("Camera error")

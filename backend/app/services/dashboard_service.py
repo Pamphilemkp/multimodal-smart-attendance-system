@@ -32,7 +32,13 @@ def summary(db: Session) -> dict:
     now = utcnow()
     for device in devices:
         moment = as_utc(device.last_seen_at)
-        if device.is_active and moment is not None and (now - moment).total_seconds() <= runtime.device_online_seconds:
+        mode = (getattr(device, "device_mode", None) or "physical").strip().lower()
+        if (
+            device.is_active
+            and mode == "physical"
+            and moment is not None
+            and (now - moment).total_seconds() <= runtime.device_online_seconds
+        ):
             seen += 1
     face_profiles = db.scalar(
         select(func.count(func.distinct(FaceTemplate.student_id))).where(
