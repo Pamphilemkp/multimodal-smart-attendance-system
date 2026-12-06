@@ -14,6 +14,7 @@ from app.schemas.dto import (
     CourseOut,
     CourseUpdate,
     EnrollmentIn,
+    EnrollmentTransferIn,
     EnrollmentOut,
     EnrollmentUpdate,
     OpenSessionIn,
@@ -189,6 +190,11 @@ def list_enrollments(
 @router.post("/courses/{course_id}/enrollments", response_model=EnrollmentOut, status_code=201)
 def enroll(course_id: int, body: EnrollmentIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.enroll_student(db, course_id, body.school_class_id, body.student_id, user.id)
+
+
+@router.post("/enrollments/{enrollment_id}/transfer", response_model=EnrollmentOut)
+def transfer_enrollment(enrollment_id: int, body: EnrollmentTransferIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.transfer_enrollment(db, enrollment_id, body.school_class_id, user.id)
 
 
 @router.patch("/enrollments/{enrollment_id}", response_model=EnrollmentOut)

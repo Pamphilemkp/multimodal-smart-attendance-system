@@ -391,8 +391,22 @@ def assign_student_class(db: Session, school_class_id: int, student_id: int, act
         is_active=True,
         assigned_at=utcnow(),
     )
-    db.add(assignment)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(assignment)
+            db.flush()
+    except IntegrityError:
+        winner = db.scalar(
+            select(StudentClassAssignment).where(
+                StudentClassAssignment.student_id == student_id,
+                StudentClassAssignment.school_class_id == school_class.id,
+                StudentClassAssignment.is_active.is_(True),
+            )
+        )
+        if winner is None:
+            raise AppError("Could not assign the student to this class", 409)
+        db.commit()
+        return winner
     write_audit(
         db,
         actor_id,
@@ -480,12 +494,18 @@ def enroll_student(db: Session, course_id: int, school_class_id: int, student_id
         select(Enrollment).where(
             Enrollment.student_id == student_id,
             Enrollment.course_id == course.id,
-            Enrollment.school_class_id == school_class.id,
             Enrollment.is_active.is_(True),
         )
     )
     if existing is not None:
-        return existing
+        if existing.school_class_id == school_class.id:
+            return existing
+        other = db.get(SchoolClass, existing.school_class_id)
+        raise AppError(
+            f"The student is already enrolled in this course in class {other.code if other else existing.school_class_id}. "
+            "Use Transfer to move the student to another class.",
+            409,
+        )
     row = Enrollment(
         student_id=student_id,
         course_id=course.id,
@@ -493,8 +513,22 @@ def enroll_student(db: Session, course_id: int, school_class_id: int, student_id
         is_active=True,
         enrolled_at=utcnow(),
     )
-    db.add(row)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+    except IntegrityError:
+        # A concurrent request created the same enrollment first. Return that row.
+        winner = db.scalar(
+            select(Enrollment).where(
+                Enrollment.student_id == student_id,
+                Enrollment.course_id == course.id,
+                Enrollment.is_active.is_(True),
+            )
+        )
+        if winner is not None and winner.school_class_id == school_class.id:
+            return winner
+        raise AppError("The student is already enrolled in this course", 409)
     write_audit(
         db,
         actor_id,
@@ -506,6 +540,69 @@ def enroll_student(db: Session, course_id: int, school_class_id: int, student_id
     db.commit()
     db.refresh(row)
     return row
+
+
+def transfer_enrollment(db: Session, enrollment_id: int, school_class_id: int, actor_id: int) -> Enrollment:
+    """Move one student's course enrollment to another class in a single transaction.
+
+    The old enrollment is ended, not deleted, so attendance already recorded for the
+    old class stays traceable. The student's class membership moves with it.
+    """
+    old = db.get(Enrollment, enrollment_id)
+    if old is None:
+        raise AppError("Enrollment not found", 404)
+    if not old.is_active:
+        raise AppError("Only an active enrollment can be transferred", 409)
+    if old.school_class_id == school_class_id:
+        raise AppError("The student is already in that class", 409)
+    target = _active_class(db, school_class_id)
+    course = _active_course(db, old.course_id)
+    student = db.get(Student, old.student_id)
+    if student is None or not student.is_active:
+        raise AppError("Student not found", 404)
+    from_class_id = old.school_class_id
+    old.is_active = False
+    old.ended_at = utcnow()
+    db.flush()
+    # Membership moves to the new class (the previous membership is ended by assign_student_class).
+    memberships = db.scalars(
+        select(StudentClassAssignment).where(
+            StudentClassAssignment.student_id == student.id,
+            StudentClassAssignment.is_active.is_(True),
+        )
+    ).all()
+    for membership in memberships:
+        if membership.school_class_id != target.id:
+            membership.is_active = False
+            membership.ended_at = utcnow()
+    db.flush()
+    if not any(item.school_class_id == target.id for item in memberships):
+        db.add(StudentClassAssignment(student_id=student.id, school_class_id=target.id, is_active=True, assigned_at=utcnow()))
+    new = Enrollment(student_id=student.id, course_id=course.id, school_class_id=target.id, is_active=True, enrolled_at=utcnow())
+    try:
+        with db.begin_nested():
+            db.add(new)
+            db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AppError("The student is already enrolled in this course", 409) from exc
+    write_audit(
+        db,
+        actor_id,
+        "enrollment.transferred",
+        "enrollment",
+        new.id,
+        {
+            "student_id": student.id,
+            "course_id": course.id,
+            "from_school_class_id": from_class_id,
+            "to_school_class_id": target.id,
+            "previous_enrollment_id": old.id,
+        },
+    )
+    db.commit()
+    db.refresh(new)
+    return new
 
 
 def update_enrollment(db: Session, enrollment_id: int, changes: dict, actor_id: int) -> Enrollment:
@@ -535,13 +632,12 @@ def update_enrollment(db: Session, enrollment_id: int, changes: dict, actor_id: 
             select(Enrollment).where(
                 Enrollment.student_id == student_id,
                 Enrollment.course_id == course_id,
-                Enrollment.school_class_id == school_class_id,
                 Enrollment.is_active.is_(True),
                 Enrollment.id != row.id,
             )
         )
         if existing is not None:
-            raise AppError("That enrollment already exists", 409)
+            raise AppError("That student is already enrolled in this course. Use Transfer to change class.", 409)
     for key, value in changes.items():
         setattr(row, key, value)
     if "is_active" in changes:

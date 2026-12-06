@@ -15,6 +15,7 @@ from app.api.v1.routes import (
     settings,
     structure,
     students,
+    system,
     users,
     verification,
 )
@@ -35,4 +36,5 @@ api_router.include_router(attendance.router, tags=["attendance"])
 api_router.include_router(dashboard.router, tags=["dashboard"])
 api_router.include_router(settings.router, tags=["settings"])
 api_router.include_router(users.router, tags=["users"])
+api_router.include_router(system.router, tags=["system"])
 api_router.include_router(dev.router, tags=["development"])

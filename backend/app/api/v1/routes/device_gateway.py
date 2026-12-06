@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import DevicePrincipal, get_current_device
 from app.core.rate_limit import enforce_device_limit
 from app.db.session import get_db
+from app.core.timeutil import utcnow
 from app.devices.cameras import read_upload
+from app.models import DeviceNode
 from app.schemas.dto import DeviceStatusOut, RfidScanIn
 from app.services.runtime import get_runtime
 from app.services.verification_service import capture_and_verify, get_device_status, process_scan, submit_image
@@ -17,7 +19,28 @@ def rfid_scan(body: RfidScanIn, device: DevicePrincipal = Depends(get_current_de
     if body.device_id != device.device_id:
         raise HTTPException(status_code=403, detail="device_id does not match the authenticated device")
     enforce_device_limit(device.id, "scan")
+    if device.simulated:
+        return process_scan(
+            db, device.id, body.event_id, body.card_uid, source="development_simulation", actor_user_id=device.actor_user_id
+        )
     return process_scan(db, device.id, body.event_id, body.card_uid)
+
+
+@router.post("/heartbeat")
+def heartbeat(device: DevicePrincipal = Depends(get_current_device), db: Session = Depends(get_db)):
+    """Physical terminals call this on a timer. It is the only call that moves last_heartbeat_at."""
+    row = db.get(DeviceNode, device.id)
+    now = utcnow()
+    if not device.simulated and row is not None:
+        row.last_heartbeat_at = now
+        db.commit()
+    return {
+        "status": "ok",
+        "device_id": device.device_id,
+        "server_time": now,
+        "simulated": device.simulated,
+        "recorded": not device.simulated,
+    }
 
 
 @router.get("/sessions/{session_id}", response_model=DeviceStatusOut)

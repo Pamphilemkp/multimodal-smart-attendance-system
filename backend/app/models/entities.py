@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -51,8 +52,21 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+_ACTIVE = text("is_active")
+
+
 class Student(Base):
     __tablename__ = "students"
+    __table_args__ = (
+        # Emails are compared case-insensitively. NULL emails are not constrained.
+        Index(
+            "uq_students_email_lower",
+            func.lower(text("email")),
+            unique=True,
+            sqlite_where=text("email IS NOT NULL"),
+            postgresql_where=text("email IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_number: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
@@ -105,12 +119,18 @@ class DeviceNode(Base):
     camera_capture_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Moves only when a physical terminal calls POST /api/v1/device/heartbeat with its own key.
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class RFIDCard(Base):
     __tablename__ = "rfid_cards"
+    __table_args__ = (
+        # One active card per student. Replaced or lost cards stay as inactive history rows.
+        Index("uq_rfid_one_active_per_student", "student_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -351,6 +371,9 @@ class Course(Base):
 
 class StudentClassAssignment(Base):
     __tablename__ = "student_class_assignments"
+    __table_args__ = (
+        Index("uq_student_class_active", "student_id", "school_class_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -362,6 +385,10 @@ class StudentClassAssignment(Base):
 
 class Enrollment(Base):
     __tablename__ = "enrollments"
+    __table_args__ = (
+        # A student holds at most one active enrollment per course. Changing class is a transfer.
+        Index("uq_enrollment_active_course", "student_id", "course_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -374,6 +401,9 @@ class Enrollment(Base):
 
 class TeacherClassAssignment(Base):
     __tablename__ = "teacher_class_assignments"
+    __table_args__ = (
+        Index("uq_teacher_class_active", "user_id", "school_class_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -385,6 +415,17 @@ class TeacherClassAssignment(Base):
 
 class TeacherCourseAssignment(Base):
     __tablename__ = "teacher_course_assignments"
+    __table_args__ = (
+        Index(
+            "uq_teacher_course_active",
+            "user_id",
+            "course_id",
+            "school_class_id",
+            unique=True,
+            sqlite_where=_ACTIVE,
+            postgresql_where=_ACTIVE,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)

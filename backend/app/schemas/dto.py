@@ -388,6 +388,7 @@ class DeviceOut(ORMModel):
     link_state: str = "offline"
     camera_capture_url: str | None
     last_seen_at: datetime | None
+    last_heartbeat_at: datetime | None = None
     online: bool
     is_active: bool
     created_at: datetime
@@ -960,6 +961,11 @@ class StudentClassUpdate(BaseModel):
 class EnrollmentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     student_id: int
+    school_class_id: int
+
+
+class EnrollmentTransferIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     school_class_id: int
 
 

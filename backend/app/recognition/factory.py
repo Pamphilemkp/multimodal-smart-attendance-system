@@ -19,7 +19,16 @@ def get_recognition_adapter():
 
 
 def set_recognition_adapter(adapter) -> None:
+    """Swap the recognizer. Only tests and the offline scenario runner call this.
+
+    Production refuses a substitute outright, so a scripted or fake recognizer can never
+    be switched on there, whatever code asks for it.
+    """
     global _adapter
+    from app.core.config import get_settings
+
+    if adapter is not None and get_settings().environment.lower() == "production":
+        raise RuntimeError("A substitute recognition adapter is not allowed when ENVIRONMENT=production")
     _adapter = adapter
 
 

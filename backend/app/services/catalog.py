@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -63,8 +63,26 @@ def pack_student(db: Session, student: Student) -> dict:
     }
 
 
+def _email_taken(db: Session, email: str | None, exclude_id: int | None = None) -> bool:
+    if not email:
+        return False
+    stmt = select(Student.id).where(func.lower(Student.email) == email.lower())
+    if exclude_id is not None:
+        stmt = stmt.where(Student.id != exclude_id)
+    return db.scalar(stmt) is not None
+
+
+def _student_conflict(db: Session, exc: IntegrityError) -> AppError:
+    text = str(getattr(exc, "orig", exc)).lower()
+    if "email" in text:
+        return AppError("A student with this email already exists", 409)
+    return AppError("Student number already exists", 409)
+
+
 def create_student(db: Session, data, actor_id: int) -> Student:
     department, program = _student_membership(db, data.department_id, data.program_id)
+    if _email_taken(db, str(data.email).strip() if data.email else None):
+        raise AppError("A student with this email already exists", 409)
     legacy = (data.class_name or "").strip()
     if department is not None:
         legacy = department.name
@@ -75,7 +93,7 @@ def create_student(db: Session, data, actor_id: int) -> Student:
         class_name=legacy,
         department_id=department.id if department else None,
         program_id=program.id if program else None,
-        email=str(data.email).lower() if data.email else None,
+        email=str(data.email).strip().lower() if data.email else None,
         is_active=True,
         created_at=utcnow(),
         updated_at=utcnow(),
@@ -85,7 +103,7 @@ def create_student(db: Session, data, actor_id: int) -> Student:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise AppError("Student number already exists", 409) from exc
+        raise _student_conflict(db, exc) from exc
     write_audit(db, actor_id, "student.created", "student", student.id, {"student_number": student.student_number})
     db.commit()
     db.refresh(student)
@@ -98,7 +116,9 @@ def update_student(db: Session, student_id: int, data, actor_id: int) -> Student
         raise AppError("Student not found", 404)
     changes = data.model_dump(exclude_unset=True)
     if "email" in changes:
-        changes["email"] = str(changes["email"]).lower() if changes["email"] else None
+        changes["email"] = str(changes["email"]).strip().lower() if changes["email"] else None
+        if _email_taken(db, changes["email"], exclude_id=student.id):
+            raise AppError("A student with this email already exists", 409)
     if "class_name" in changes and not changes["class_name"]:
         changes.pop("class_name")
     if "department_id" in changes or "program_id" in changes:
@@ -116,7 +136,7 @@ def update_student(db: Session, student_id: int, data, actor_id: int) -> Student
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise AppError("Student number already exists", 409) from exc
+        raise _student_conflict(db, exc) from exc
     write_audit(db, actor_id, "student.updated", "student", student.id, {"fields": ",".join(sorted(changes))})
     db.commit()
     db.refresh(student)
@@ -363,6 +383,9 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
     if mode == "simulation":
         link_state = "simulation"
         online = False
+    elif not device.is_active:
+        link_state = "inactive"
+        online = False
     elif recent:
         link_state = "online"
         online = True
@@ -385,6 +408,7 @@ def device_payload(db: Session, device: DeviceNode) -> dict:
         "link_state": link_state,
         "camera_capture_url": device.camera_capture_url,
         "last_seen_at": device.last_seen_at,
+        "last_heartbeat_at": getattr(device, "last_heartbeat_at", None),
         "online": online,
         "is_active": device.is_active,
         "created_at": device.created_at,
