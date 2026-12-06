@@ -23,7 +23,14 @@ from pathlib import Path
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
+_SOURCE_OVERRIDE: Path | None = None
+
+
 def _source() -> Path:
+    if _SOURCE_OVERRIDE is not None:
+        if not _SOURCE_OVERRIDE.exists():
+            raise SystemExit(f"No database file at {_SOURCE_OVERRIDE}")
+        return _SOURCE_OVERRIDE.resolve()
     from app.core.config import get_settings
 
     url = get_settings().database_url
@@ -87,7 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("backup", "rehearse"))
     parser.add_argument("dest", nargs="?", type=Path)
+    parser.add_argument("--db", type=Path, help="SQLite file to read instead of DATABASE_URL (it is only read, never changed)")
     args = parser.parse_args(argv)
+    global _SOURCE_OVERRIDE
+    _SOURCE_OVERRIDE = args.db.resolve() if args.db else None
+    if args.dest:
+        args.dest = args.dest.resolve()
     os.chdir(BACKEND_ROOT)
     if args.command == "backup":
         print("Backup written:", backup(args.dest))

@@ -229,6 +229,46 @@ Mark each line as you test it. Nothing below has been run on hardware by the aut
 
 What the software side proves without a board: `backend/tests/test_firmware_contract.py` rebuilds the exact scan, heartbeat and multipart upload requests the controller sketch is written to send, and checks the replies the sketch parses. That shows the backend accepts those bytes. It does not show the sketch compiles.
 
+## Compiling (not yet done)
+
+The build environment refused to install any Arduino toolchain (arduino-cli and PlatformIO were both blocked), so **none of the three sketches has been compiled**. Run these on a machine with internet access and record the result in the bench checklist:
+
+```bash
+arduino-cli core install arduino:avr esp32:esp32
+arduino-cli lib install MFRC522
+cp hardware/esp32-controller/config.example.h hardware/esp32-controller/config.h   # then edit
+arduino-cli compile --fqbn arduino:avr:uno hardware/arduino-rfid
+arduino-cli compile --fqbn esp32:esp32:esp32 hardware/esp32-controller
+arduino-cli compile --fqbn esp32:esp32:esp32cam hardware/esp32-camera
+```
+
+Possible compile problems to expect: the controller uses `HardwareSerial`, `HTTPClient` and `WiFi.h` from the ESP32 core; the camera sketch needs the `esp_camera.h` that ships with the ESP32 core; board package versions were never checked.
+
+## Operational workflow
+
+1. Administrator creates the academic data, students, enrollments and RFID cards; enrols each student's face on **Face enrollment**.
+2. Administrator registers the device (**Physical**), assigns it to the section, copies the key into `config.h`, flashes the controller.
+3. Lecturer opens an attendance session for the section. Opening it marks nobody present.
+4. Student taps the card. Controller posts the scan; server answers `VERIFICATION_PENDING`.
+5. Controller sends `SNAP`, uploads the JPEG. Server compares the face with that student only.
+6. Green lamp and success beep only for `FACE_VERIFIED` with `attendance_created: true`. Anything else is red or neutral.
+7. Lecturer closes the session; later scans return `SESSION_CLOSED`.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| HTTP 401 on every call | wrong or regenerated device key, or the device row is deactivated |
+| HTTP 403 | `DEVICE_ID` does not match the key |
+| `NO_ACTIVE_SESSION` | no open session for the section the device is assigned to |
+| `STUDENT_NOT_ENROLLED` | student has no active enrollment in that course |
+| `CAMERA_ERROR` | no `JPEG n` reply on the camera UART, wrong baud or pins, truncated frame, or upload file name not `.jpg` |
+| Garbage on the camera link right after reset | ESP32-CAM boot log shares UART0; wait for it to finish before the first `SNAP` |
+| Reader repeats `SCAN` forever | the controller never sent `ACK <event_id>`: check the Uno TX to ESP32 RX level shifting and common ground |
+| Device shows offline | no heartbeat in the last minutes; simulation devices never show online |
+| ESP32-CAM resets when sending | weak 5 V supply (brown-out) |
+| HTTP 429 | rate limit; wait and retry the same `event_id` |
+
 ## Files
 
 ```text

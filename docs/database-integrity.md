@@ -36,6 +36,7 @@ Rehearsed on a copy of a legacy-schema database: three students preserved, the d
 cd backend
 python -m app.scripts.backup_db backup          # online backup + integrity_check, never overwrites
 python -m app.scripts.backup_db rehearse        # migrates a COPY and reports skipped indexes
+# add --db /path/to/attendance.db to either command to name the file explicitly
 alembic upgrade head
 ```
 

@@ -538,3 +538,36 @@ def test_patching_the_class_of_an_active_enrollment_is_a_transfer(client, admin)
     assert moved.json()["id"] != enrolled["id"]
     rows = client.get("/api/v1/enrollments", params={"student_id": ada["id"], "active_only": "false"}).json()
     assert sorted((row["school_class_id"], row["is_active"]) for row in rows) == sorted([(class_a["id"], False), (class_b["id"], True)])
+
+
+def test_transfer_keeps_enrollment_history_and_existing_attendance(client, admin):
+    from tests.conftest import attendance_count
+    from tests.factories import open_manual_session
+    from tests.test_system import _card, _enroll, _student as sys_student, _world
+
+    room, device = _world(client)
+    ada = sys_student(client, "TR1", "Ada", "L")
+    assert _card(client, ada["id"], "DD11EE22").status_code == 201
+    assert _enroll(client, ada["id"], "embed:TRN").status_code == 201
+    open_manual_session(client, room["id"], [ada["id"]], code="TRA")
+    headers = {"X-Device-Key": device["api_key"]}
+    scan = client.post("/api/v1/device/rfid/scans", json={"device_id": "classroom-node-01", "event_id": "tr-1", "card_uid": "DD11EE22"}, headers=headers)
+    sid = scan.json()["session_id"]
+    from tests.fakes import make_tagged_png
+    done = client.post(f"/api/v1/device/sessions/{sid}/image", files={"image": ("frame.jpg", make_tagged_png("probe:TRN"), "image/jpeg")}, headers=headers)
+    assert done.json()["result_code"] == "FACE_VERIFIED"
+    assert attendance_count() == 1
+
+    before = client.get("/api/v1/enrollments", params={"student_id": ada["id"], "active_only": "false"}).json()
+    assert len(before) == 1
+    target = post(client, "/api/v1/school-classes", json={"name": "Year TRB", "code": "TRB"}).json()
+    assert post(client, f"/api/v1/school-classes/{target['id']}/students", json={"student_id": ada["id"]}).status_code == 201
+    moved = post(client, f"/api/v1/enrollments/{before[0]['id']}/transfer", json={"school_class_id": target["id"]})
+    assert moved.status_code in (200, 201), moved.text
+
+    after = client.get("/api/v1/enrollments", params={"student_id": ada["id"], "active_only": "false"}).json()
+    assert len(after) == 2, "the ended enrollment must remain as history"
+    assert sorted(row["is_active"] for row in after) == [False, True]
+    assert attendance_count() == 1, "transfer must not delete or duplicate attendance"
+    report = client.get(f"/api/v1/attendance/reports/students/{ada['id']}")
+    assert report.status_code == 200, report.text

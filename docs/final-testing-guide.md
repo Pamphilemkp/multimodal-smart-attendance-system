@@ -4,7 +4,7 @@
 
 | Suite | Command (from repo root) | Last result |
 | --- | --- | --- |
-| Backend | `cd backend && python -m pytest` | 117 passed, 1 skipped |
+| Backend | `cd backend && python -m pytest` | 122 passed, 1 skipped (the skip needs the OpenCV model files) |
 | Frontend lint / unit / build | `cd frontend && npm run lint && npm test && npm run build` | lint clean, 25 pass, build OK |
 | Browser e2e (Playwright, Chromium, fake camera device) | `cd frontend && PYTHON=<venv>/bin/python PLAYWRIGHT_MODULE=<path-to>/playwright node e2e/run.mjs` | 24 passed, 0 failed |
 | Ten scenarios | `cd backend && python -m tools.run_scenarios [--json out.json]` | 11 PASS, 0 FAIL |

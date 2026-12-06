@@ -124,3 +124,21 @@ def test_scenario_runner_passes_all_scenarios_with_simulated_recognition(tmp_pat
     assert "SIMULATED RECOGNITION" in result.stdout
     assert "not evidence that real face recognition is accurate" in result.stdout.lower()
     assert not (tmp_path / "real.db").exists(), "the runner must not open the configured database"
+
+
+def test_backup_and_rehearsal_work_on_a_copy_and_leave_the_original_untouched(tmp_path):
+    import sqlite3
+
+    source = tmp_path / "legacy.db"
+    env = {**os.environ, "ENVIRONMENT": "test", "DATABASE_URL": f"sqlite:///{source}"}
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "0007_device_mode"], cwd=BACKEND, env=env, check=True, capture_output=True)
+    with sqlite3.connect(source) as db:
+        for number, email in (("B1", "dup@x.com"), ("B2", "DUP@x.com"), ("B3", None)):
+            db.execute("INSERT INTO students (student_number, first_name, last_name, class_name, email, is_active, created_at, updated_at) VALUES (?, 'A', 'B', 'Y', ?, 1, datetime('now'), datetime('now'))", (number, email))
+    version_before = sqlite3.connect(source).execute("SELECT version_num FROM alembic_version").fetchone()
+    result = subprocess.run([sys.executable, "-m", "app.scripts.backup_db", "rehearse", "--db", str(source)], cwd=BACKEND, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "SKIPPED uq_students_email_lower" in result.stdout, "duplicate emails must be reported, not silently deleted"
+    assert "'students': 3" in result.stdout and "Foreign-key problems: 0" in result.stdout
+    assert sqlite3.connect(source).execute("SELECT version_num FROM alembic_version").fetchone() == version_before
+    assert sqlite3.connect(source).execute("SELECT COUNT(*) FROM students").fetchone() == (3,)
