@@ -47,3 +47,13 @@ def test_physical_heartbeat_turns_the_terminal_check_ok(client, admin):
     assert client.post("/api/v1/device/heartbeat", headers={"X-Device-Key": device["api_key"]}).status_code == 200
     checks = {item["name"]: item for item in client.get("/api/v1/system/diagnostics").json()["checks"]}
     assert checks["Physical terminals"]["status"] == "ok"
+
+
+def test_api_answers_carry_security_headers_and_no_stack_traces(client):
+    response = client.get("/api/v1/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["cache-control"] == "no-store"
+    missing = client.get("/api/v1/no-such-route")
+    assert missing.status_code == 404
+    assert "Traceback" not in missing.text

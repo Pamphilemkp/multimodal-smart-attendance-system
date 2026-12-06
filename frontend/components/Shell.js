@@ -17,6 +17,7 @@ const LINKS = [
   ["/reports", "Reports"],
   ["/activity", "Activity"],
   ["/settings", "Settings"],
+  ["/diagnostics", "System diagnostics"],
 ];
 
 export default function Shell({ children }) {
@@ -24,7 +25,7 @@ export default function Shell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const visible = LINKS.filter(([href]) => user.role === "administrator" || href !== "/academics");
+  const visible = LINKS.filter(([href]) => user.role === "administrator" || (href !== "/academics" && href !== "/diagnostics"));
   const links = [...visible, ["/dev/simulate", "Local testing"]];
 
   async function logout() {

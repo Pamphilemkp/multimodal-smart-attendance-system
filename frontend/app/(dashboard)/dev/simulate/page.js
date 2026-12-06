@@ -197,23 +197,13 @@ export default function SimulatePage() {
     setBusy(true);
     setPhase("RFID_SCANNING");
     const cardUid = form.card_choice || form.card_uid;
-    const card = catalog.cards.find((item) => item.card_uid === cardUid);
-    const roomDevice = active ? deviceForSession(active, catalog.devices) : null;
-    const deviceId = roomDevice?.device_id || form.device_id;
+    const deviceId = form.device_id;
     try {
-      if (admin && active && card?.student_id) {
-        await api(`/api/v1/school-classes/${active.school_class_id}/students`, {
-          method: "POST",
-          body: { student_id: card.student_id },
-        });
-        await api(`/api/v1/courses/${active.course_id}/enrollments`, {
-          method: "POST",
-          body: { student_id: card.student_id, school_class_id: active.school_class_id },
-        });
-        setNotice(`${card.student_name} is in ${active.school_class_code} for ${active.course_name}. Scanning the card now.`);
-      }
-      const response = await api("/api/v1/dev/rfid/simulate", {
+      // The same route and the same checks a physical terminal uses. Only the credential differs:
+      // the signed-in administrator acts for a device that is marked "simulation".
+      const response = await api("/api/v1/device/rfid/scans", {
         method: "POST",
+        headers: { "X-Simulated-Device": deviceId },
         body: {
           device_id: deviceId,
           card_uid: cardUid,
@@ -239,7 +229,7 @@ export default function SimulatePage() {
         });
       }
       if (response.session_id) {
-        const detail = await api(`/api/v1/verification/${response.session_id}`);
+        const detail = await api(`/api/v1/device/sessions/${response.session_id}`, { headers: { "X-Simulated-Device": deviceId } });
         setStudent((current) => ({
           ...current,
           ...detail,
@@ -268,12 +258,13 @@ export default function SimulatePage() {
     const body = new FormData();
     body.append("image", blob, "webcam.jpg");
     try {
-      const response = await api(`/api/v1/verification/${result.session_id}/image`, { method: "POST", body });
+      const simulated = { "X-Simulated-Device": form.device_id };
+      const response = await api(`/api/v1/device/sessions/${result.session_id}/image`, { method: "POST", body, headers: simulated });
       setResult(response);
       setCameraOpen(false);
       setPhase(phaseForScanResult(response));
-      const detail = await api(`/api/v1/verification/${result.session_id}`);
-      setStudent(detail);
+      const detail = await api(`/api/v1/device/sessions/${result.session_id}`, { headers: simulated });
+      setStudent((current) => ({ ...current, ...detail }));
     } catch (err) {
       setPhase(isNetworkFailure(err) ? "NETWORK_ERROR" : "REJECTED");
       setError(describeRequestError(err));
@@ -314,7 +305,7 @@ export default function SimulatePage() {
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">Local testing</p>
         <h1 className="text-2xl font-semibold">Local testing</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Use an open session, pick a card, and scan. The page adds that student to the class and course, then the server reads the card. A missing program does not stop the test. The camera opens when the card is accepted.
+          Use an open session, pick a card, and scan. The page sends the card UID to the same device route a physical terminal uses. The server finds the student from the card, checks the student, the card, the enrollment, the room, and the open session, and only then asks for a camera picture. This page never enrolls a student or writes attendance itself, so a student who is not enrolled is rejected exactly as at the door.
         </p>
       </div>
       <p className="text-sm text-slate-600">
@@ -437,14 +428,14 @@ export default function SimulatePage() {
         <div className="md:col-span-2">
           <h2 className="font-semibold">2. Present a card</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Choose the card. Scan adds that student to this class and course, then checks the card. A second scan of someone already present does not create another attendance row.
+            Choose the card. The scan is checked exactly as a physical terminal scan is. A student who is not enrolled in this class and course is rejected, and a second scan of someone already present does not create another attendance row.
           </p>
         </div>
         {!admin && <p className="md:col-span-2 text-sm text-slate-600">Only an administrator can run the simulated scan. A lecturer can still open the session above. The device in that room will use it.</p>}
-        <Field label="Device in the room">
+        <Field label="Simulation device in the room">
           <SelectInput value={form.device_id} onChange={(event) => { setForm({ ...form, device_id: event.target.value }); setPhase("READY"); setEvents([]); }} required>
             <option value="">Select</option>
-            {(active ? catalog.devices.filter((device) => device.classroom_id === active.classroom_id) : catalog.devices).map((device) => (
+            {(active ? catalog.devices.filter((device) => device.classroom_id === active.classroom_id) : catalog.devices).filter(isSimulationDevice).map((device) => (
               <option key={device.id} value={device.device_id}>
                 {device.device_id} · {device.name} · {device.classroom_name || "no room"} · {deviceLinkLabel(device)}
               </option>
@@ -506,7 +497,7 @@ export default function SimulatePage() {
           <Banner kind="info">This device is not in the open session&apos;s room. The scan will not use that session. Choose the device listed above.</Banner>
         )}
         <div>
-          <Button type="submit" disabled={busy || !admin}>{busy ? "Scanning…" : "Add student and scan"}</Button>
+          <Button type="submit" disabled={busy || !admin}>{busy ? "Scanning…" : "Scan card"}</Button>
         </div>
       </form>
 
@@ -605,9 +596,10 @@ function classForDevice(device, classes) {
   return "No class on this room yet";
 }
 
+// The simulator can only drive a device marked "simulation". A physical terminal needs its own key.
 function deviceForSession(session, devices) {
-  if (session.room_devices && session.room_devices[0]) return session.room_devices[0];
-  return devices.find((item) => item.classroom_id === session.classroom_id) || null;
+  const sims = devices.filter((item) => item.classroom_id === session.classroom_id && isSimulationDevice(item));
+  return sims[0] || null;
 }
 
 function deviceText(session) {

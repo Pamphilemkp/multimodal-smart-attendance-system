@@ -525,3 +525,16 @@ def test_production_refuses_a_substitute_recognition_adapter(client):
             set_recognition_adapter(ScriptedRecognitionAdapter())
     finally:
         settings.environment = "test"
+
+
+def test_patching_the_class_of_an_active_enrollment_is_a_transfer(client, admin):
+    ada = _student(client, "P1", "Ada", "L")
+    class_a, course_id = _class_and_course(client, "PSEC-A", "PMATH")
+    class_b, _ = _class_and_course(client, "PSEC-B", "PMATH")
+    assert post(client, f"/api/v1/school-classes/{class_a['id']}/students", json={"student_id": ada["id"]}).status_code == 201
+    enrolled = post(client, f"/api/v1/courses/{course_id}/enrollments", json={"student_id": ada["id"], "school_class_id": class_a["id"]}).json()
+    moved = patch(client, f"/api/v1/enrollments/{enrolled['id']}", json={"school_class_id": class_b["id"]})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["id"] != enrolled["id"]
+    rows = client.get("/api/v1/enrollments", params={"student_id": ada["id"], "active_only": "false"}).json()
+    assert sorted((row["school_class_id"], row["is_active"]) for row in rows) == sorted([(class_a["id"], False), (class_b["id"], True)])

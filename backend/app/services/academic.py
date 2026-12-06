@@ -613,6 +613,15 @@ def update_enrollment(db: Session, enrollment_id: int, changes: dict, actor_id: 
     course_id = changes.get("course_id", row.course_id)
     school_class_id = changes.get("school_class_id", row.school_class_id)
     active = changes.get("is_active", row.is_active)
+    if (
+        row.is_active
+        and active
+        and school_class_id != row.school_class_id
+        and student_id == row.student_id
+        and course_id == row.course_id
+    ):
+        # Moving a live enrollment to another class is a transfer. The old row is kept as history.
+        return transfer_enrollment(db, row.id, school_class_id, actor_id)
     if active:
         _active_course(db, course_id)
         _active_class(db, school_class_id)

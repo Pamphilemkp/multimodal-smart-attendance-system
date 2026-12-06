@@ -738,17 +738,32 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
             student_id: Number(enrollment.student_id),
             school_class_id: Number(enrollment.school_class_id),
           };
-          const path = enrollment.id
-            ? `/api/v1/enrollments/${enrollment.id}`
-            : `/api/v1/courses/${enrollment.course_id}/enrollments`;
-          const payload = enrollment.id ? { ...body, course_id: Number(enrollment.course_id) } : body;
-          const ok = await save(path, enrollment.id ? "PATCH" : "POST", payload, enrollment.id ? "Enrollment updated." : "Student enrolled in the course.");
+          const original = enrollment.id ? data.enrollments.find((item) => item.id === enrollment.id) : null;
+          const transfer = Boolean(
+            original &&
+              original.is_active &&
+              original.student_id === body.student_id &&
+              original.course_id === Number(enrollment.course_id) &&
+              original.school_class_id !== body.school_class_id
+          );
+          const path = transfer
+            ? `/api/v1/enrollments/${enrollment.id}/transfer`
+            : enrollment.id
+              ? `/api/v1/enrollments/${enrollment.id}`
+              : `/api/v1/courses/${enrollment.course_id}/enrollments`;
+          const payload = transfer ? { school_class_id: body.school_class_id } : enrollment.id ? { ...body, course_id: Number(enrollment.course_id) } : body;
+          const ok = await save(
+            path,
+            enrollment.id && !transfer ? "PATCH" : "POST",
+            payload,
+            transfer ? "Student transferred. The old enrollment is kept as history." : enrollment.id ? "Enrollment updated." : "Student enrolled in the course."
+          );
           if (ok) setEnrollment({ id: null, course_id: "", school_class_id: "", student_id: "" });
         }}
       >
         <div className="md:col-span-4">
           <h2 className="font-semibold">{enrollment.id ? "Edit enrollment" : "Course enrollment"}</h2>
-          <p className="mt-1 text-xs text-slate-500">The student must already belong to the class. Removing an enrollment keeps attendance history.</p>
+          <p className="mt-1 text-xs text-slate-500">The student must already belong to the class. A student has one active enrollment per course. To move a student to another class, edit the enrollment and choose the new class: it is saved as a transfer and the old enrollment stays as history.</p>
         </div>
         <Field label="Course">
           <SelectInput value={enrollment.course_id} onChange={(event) => setEnrollment({ ...enrollment, course_id: event.target.value })} required>
