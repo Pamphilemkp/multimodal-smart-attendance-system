@@ -149,7 +149,7 @@ Sign in as an administrator (demo: the email and password in `demo-credentials.t
 2. **Academics** → Courses, Classes (a class has a code and a room name), then **Assignments**: add the student to the class, then enroll the student in the course for that class. Moving a student to another section is **Transfer** on the enrollment (history is kept).
 3. **RFID cards** (or the student's page) → assign the card UID to the student. One active card per student; replacing keeps the old one as history.
 4. **Devices** → add a device: Device id, Name, Class, **Mode = Simulation device (laptop hub)**, leave the camera URL empty. A **Physical device** shows its key once; copy it only for a real board.
-5. Student's page → **Face enrollment**: choose a JPEG/PNG of the consenting person, tick the consent box, **Enroll**. Needs the real models (section 4); the photo is not kept.
+5. Student's page → **Face enrollment**: choose a JPEG/PNG of the consenting person, tick the consent box, **Save face**. Needs the real models (section 4). A small encrypted preview is kept and shown on the student page; it is not used for matching.
 6. **Local testing**: open a **manual session** (class, course, reason of at least 8 characters). Choose the simulation device, choose the card (demo: `DE000001`, John Banda, device `DEMO-SIM-A101`, class `DEMO-CE-1A`, course `DEMO-CMPE111`), press **Scan card**. About 3 seconds later the camera opens by itself (allow the browser prompt), counts 3-2-1 and verifies on its own. A banner states the outcome and the reason, for example "Student not enrolled" or "Face does not match". If the camera fails, press **Try again**.
 7. Expected: `FACE_VERIFIED` and attendance recorded for the right face; a different face gives `FACE_MISMATCH`; a second scan gives `ALREADY_MARKED`; an unenrolled or unknown card is rejected; after you end the session `SESSION_CLOSED`. Check **Attendance** and **System diagnostics → recent attempts**. The simulation device is never shown as online.
 
@@ -190,7 +190,7 @@ These tests prove the real pipeline loads, enrolls, rejects bad input and keeps 
 
 ### 4.3 Enrolling and testing consenting participants (procedure)
 
-1. Written consent first: purpose (attendance verification only), how long the template is kept, that the photo is not stored, and that they can withdraw. You, not the software, decide the wording and retention period.
+1. Written consent first: purpose (attendance verification only), how long the template is kept, that a small encrypted preview of the photo is kept on the student page, and that they can withdraw. You, not the software, decide the wording and retention period.
 2. Enroll: student page → Face enrollment → tick consent → Enroll. One clear frontal photo, face at least 50 px, good light, one person in frame.
 3. Genuine test: simulator, their own card, their own face, 5 attempts on different days and lighting. Record `FACE_VERIFIED` vs not.
 4. Impostor test (needs a second consenting person): scan person A's card with person B's face. Expected `FACE_MISMATCH` and **no** attendance row.

@@ -11,7 +11,7 @@ import {
   studentFormFromRecord,
 } from "../../../../lib/editForms.mjs";
 import { useSession } from "../../../../components/Session";
-import { Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
+import { Avatar, Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
 
 export default function StudentDetailPage() {
   const params = useParams();
@@ -26,6 +26,8 @@ export default function StudentDetailPage() {
   const [replace, setReplace] = useState(false);
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [photoVersion, setPhotoVersion] = useState(0);
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [identity, setIdentity] = useState(null);
@@ -129,20 +131,30 @@ export default function StudentDetailPage() {
     body.append("consent_acknowledged", consent ? "true" : "false");
     try {
       await api(`/api/v1/students/${params.id}/face/enroll`, { method: "POST", body });
-      setNotice("Face template stored. The photo was not kept.");
+      setNotice("Face enrolled. A small encrypted preview of the photo is kept for this page; it is never used for matching.");
       setConsent(false);
-      setFile(null);
+      chooseFile(null);
+      setPhotoVersion((value) => value + 1);
       await load();
     } catch (err) {
       setError(err.message);
     }
   }
 
+  function chooseFile(next) {
+    setFile(next);
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return next ? URL.createObjectURL(next) : "";
+    });
+  }
+
   async function removeFace() {
     if (!window.confirm("Delete enrolled templates and revoke attendance-verification consent?")) return;
     try {
       await api(`/api/v1/students/${params.id}/face`, { method: "DELETE" });
-      setNotice("Enrollment deleted.");
+      setNotice("Enrollment and photo preview deleted.");
+      setPhotoVersion((value) => value + 1);
       await load();
     } catch (err) {
       setError(err.message);
@@ -153,13 +165,21 @@ export default function StudentDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold" dir="ltr">{student.first_name} {student.last_name}</h1>
-        <p className="text-sm text-slate-500" dir="ltr">
-          {student.student_number} · {student.department_name || student.class_name || "No department"}
-          {student.program_name ? ` · ${student.program_name}` : ""} · {student.is_active ? "Active" : "Inactive"}
-        </p>
-      </div>
+      <header className="flex flex-wrap items-center gap-5 rounded-3xl bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-700 p-6 text-white shadow-lg">
+        <Avatar studentId={Number(params.id)} name={`${student.first_name} ${student.last_name}`} size={96} version={photoVersion} />
+        <div className="min-w-0">
+          <h1 className="truncate text-3xl font-semibold tracking-tight" dir="ltr">{student.first_name} {student.last_name}</h1>
+          <p className="mt-1 text-sm text-teal-50/90" dir="ltr">
+            {student.student_number} · {student.department_name || student.class_name || "No department"}
+            {student.program_name ? ` · ${student.program_name}` : ""}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium">
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{student.is_active ? "Active" : "Inactive"}</span>
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{face?.enrolled ? "Face enrolled" : "No enrolled face"}</span>
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{student.active_card_uid ? `Card ${student.active_card_uid}` : "No card"}</span>
+          </div>
+        </div>
+      </header>
       {admin && identity && (
         <Panel title="Department and program">
           <form
@@ -319,15 +339,25 @@ export default function StudentDetailPage() {
             {face?.enrolled ? `${face.active_template_count} enrolled face template(s)` : "No enrolled face"}
             {face?.consent_active ? " · consent recorded" : " · no active consent"}
           </p>
-          <p className="mb-3 text-sm text-slate-500">Purpose is fixed: attendance verification only. The image is checked and discarded.</p>
+          {face?.has_photo && (
+            <div className="mb-3 flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+              <Avatar studentId={Number(params.id)} name={`${student.first_name} ${student.last_name}`} size={80} version={photoVersion} />
+              <p className="text-xs text-slate-600">Saved preview. Only administrators and staff signed in here can see it. It is stored encrypted, is not used for matching, and is deleted with the enrollment.</p>
+            </div>
+          )}
+          <p className="mb-3 text-sm text-slate-500">Purpose is fixed: attendance verification only. The face is turned into an encrypted template; a small encrypted preview is kept for this page.</p>
           {admin && (
             <form className="space-y-3" onSubmit={enroll}>
               <Field label="JPEG or PNG">
-                <input type="file" accept="image/jpeg,image/png" onChange={(event) => setFile(event.target.files?.[0] || null)} />
+                <input type="file" accept="image/jpeg,image/png" onChange={(event) => chooseFile(event.target.files?.[0] || null)} />
               </Field>
+              {preview && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={preview} alt="Selected photo preview" className="h-32 w-32 rounded-xl object-cover ring-1 ring-slate-200" />
+              )}
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                I confirm this enrollment is authorized for attendance verification and can be revoked.
+                I confirm this enrollment is authorized for attendance verification, that a small preview of the photo may be kept on this student page, and that both can be revoked.
               </label>
               <div className="flex gap-2">
                 <Button type="submit">Save face</Button>

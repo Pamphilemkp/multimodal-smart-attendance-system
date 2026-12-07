@@ -186,6 +186,18 @@ async function main() {
     await page.getByText("E2E0AB11").first().waitFor();
     assert((await page.getByRole("button", { name: "Assign", exact: true }).count()) === 0, "the RFID page must not carry a second assign form");
   });
+  await step("Student page shows the saved photo preview, and the face panel explains what is kept", async () => {
+    const john = (await apiGet("/api/v1/students?q=DEMO-2601&page_size=5")).items[0];
+    await page.goto(`${BASE}/students/${john.id}`);
+    const photo = page.getByAltText("Photo of John Banda").first();
+    await photo.waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => [...document.images].some((img) => /face\/photo/.test(img.src) && img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
+    await page.getByText("Saved preview.").waitFor();
+    const noPhoto = await context.request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
+    assert(noPhoto.status() === 200 && /image\/jpeg/.test(noPhoto.headers()["content-type"]), "photo endpoint should serve a JPEG to a signed-in user");
+    const anonymous = await (await browser.newContext()).request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
+    assert(anonymous.status() === 401, `an anonymous request must be refused, got ${anonymous.status()}`);
+  });
   await step("Academic structure, classes, devices and reports pages load demo data", async () => {
     await page.goto(`${BASE}/academics`);
     await page.getByText("DEMO Faculty of Engineering").first().waitFor();
@@ -383,6 +395,17 @@ async function main() {
     assert((await attendanceTotal()) === 1, "a camera failure must not create attendance");
   });
 
+  await step("Activity list is paged", async () => {
+    const audit = await apiGet("/api/v1/audit-logs?page_size=15");
+    await page.goto(`${BASE}/activity`);
+    if (audit.pages > 1) {
+      await page.getByTestId("pager").first().waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: "Next" }).first().click();
+      await page.getByText(/Page 2 of/).waitFor({ timeout: 15000 });
+    } else {
+      throw new Error("expected more than one page of audit events after the earlier steps");
+    }
+  });
   await step("No uncaught page errors in the browser console", async () => {
     assert(consoleErrors.length === 0, consoleErrors.join(" | "));
   });

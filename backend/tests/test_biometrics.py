@@ -109,7 +109,7 @@ def test_embeddings_are_encrypted_and_never_returned_or_logged(client, admin, ca
     assert stored not in caplog.text and "gAAAA" not in caplog.text
 
 
-def test_raw_photographs_are_not_written_anywhere(client, admin, tmp_path, monkeypatch):
+def test_only_the_encrypted_preview_is_written_never_a_raw_photograph(client, admin, tmp_path, monkeypatch):
     room, device, ada = _ready(client)
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     import tempfile
@@ -124,8 +124,10 @@ def test_raw_photographs_are_not_written_anywhere(client, admin, tmp_path, monke
         _image(client, device["api_key"], scan["session_id"], "probe:AAA")
     finally:
         tempfile.tempdir = None
-    leftovers = [p.name for p in tmp_path.rglob("*") if p.is_file() and not p.name.endswith((".db", ".db-wal", ".db-shm", ".db-journal"))]
+    leftovers = [p.name for p in tmp_path.rglob("*") if p.is_file() and not p.name.endswith((".db", ".db-wal", ".db-shm", ".db-journal", ".jpg.enc"))]
     assert leftovers == [], f"no temp files for photos, found {leftovers}"
+    previews = [p for p in tmp_path.rglob("*.jpg.enc")]
+    assert len(previews) == 1 and not previews[0].read_bytes().startswith((b"\xff\xd8", b"\x89PNG")), "only one encrypted preview"
     after = {p for p in data_dir.rglob("*") if p.is_file()}
     assert after == before, "no image files were added to the data folder"
 
@@ -159,3 +161,22 @@ def test_retention_job_is_a_dry_run_by_default_and_keeps_history(client, admin):
         assert db.get(Student, ada["id"]) is not None
     assert attendance_count() == 1
     assert run(365, apply=True) == [], "second run finds nothing"
+
+
+def test_profile_photo_is_stored_encrypted_served_to_staff_and_removed_with_the_enrollment(client, admin, tmp_path):
+    from app.services import profile_photo
+
+    room, device, ada = _ready(client)
+    _enroll(client, ada["id"], "embed:AAA")
+    status = client.get(f"/api/v1/students/{ada['id']}/face/status").json()
+    assert status["has_photo"] is True
+    stored = profile_photo._path(ada["id"])
+    assert stored.is_file()
+    assert not stored.read_bytes().startswith(b"\xff\xd8"), "the file on disk must be encrypted"
+    shown = client.get(f"/api/v1/students/{ada['id']}/face/photo")
+    assert shown.status_code == 200
+    assert shown.content.startswith(b"\xff\xd8\xff")
+    assert "no-store" in shown.headers["cache-control"]
+    http_delete(client, f"/api/v1/students/{ada['id']}/face")
+    assert not stored.exists()
+    assert client.get(f"/api/v1/students/{ada['id']}/face/photo").status_code == 404

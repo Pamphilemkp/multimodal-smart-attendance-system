@@ -14,7 +14,7 @@
 | Headers | nosniff, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cache-Control: no-store` on `/api/`, HSTS when `ENVIRONMENT=production` |
 | Uploads | type/decode check, size cap, not stored |
 | Camera URL fetch | http/https only, blocks link-local and metadata hosts, optional allow-list |
-| Biometrics | consent required, revocation deletes templates and blocks use, embeddings encrypted, no photos kept (see `privacy-and-security.md`) |
+| Biometrics | consent required, revocation deletes templates and blocks use, embeddings encrypted, only a small encrypted preview kept for the student page (see `privacy-and-security.md`) |
 | Audit log | academic, device, consent and face events |
 
 ## 1. HTTPS

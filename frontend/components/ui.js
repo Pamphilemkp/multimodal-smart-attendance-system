@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { formatShortCode } from "../lib/codes.mjs";
+import { initials } from "../lib/paging.mjs";
 
 const codeStyle = { unicodeBidi: "isolate" };
 
@@ -127,5 +129,43 @@ export function Panel({ title, action, children }) {
       </div>
       {children}
     </section>
+  );
+}
+
+// Round avatar. Shows the stored profile photo when there is one, otherwise the initials.
+export function Avatar({ studentId, name, size = 56, showPhoto = true, version = 0 }) {
+  const [failedFor, setFailedFor] = useState(null);
+  const failed = failedFor === `${studentId}:${version}`;
+  const style = { width: size, height: size, fontSize: Math.round(size / 2.6) };
+  if (showPhoto && studentId && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={`/api/v1/students/${studentId}/face/photo?v=${version}`}
+        alt={name ? `Photo of ${name}` : "Student photo"}
+        style={style}
+        className="shrink-0 rounded-full object-cover ring-2 ring-white shadow"
+        onError={() => setFailedFor(`${studentId}:${version}`)}
+      />
+    );
+  }
+  return (
+    <span style={style} className="inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-600 to-emerald-700 font-semibold text-white ring-2 ring-white shadow" aria-hidden="true">
+      {initials(name)}
+    </span>
+  );
+}
+
+// Previous / Next with a count, used for every long list.
+export function Pager({ page, pages, total, onPage, label = "items" }) {
+  if (!total || pages <= 1) return total ? <p className="text-xs text-slate-500">{total} {label}</p> : null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-sm text-slate-600" data-testid="pager">
+      <span>Page {page} of {pages} · {total} {label}</span>
+      <span className="flex gap-2">
+        <Button tone="quiet" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <Button tone="quiet" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+      </span>
+    </div>
   );
 }

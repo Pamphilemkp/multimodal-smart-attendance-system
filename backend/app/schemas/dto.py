@@ -451,6 +451,7 @@ class FaceStatusOut(BaseModel):
     consent_purpose: str | None = None
     model_name: str | None = None
     model_version: str | None = None
+    has_photo: bool = False
 
 
 class FaceEnrollOut(BaseModel):

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { placeStudent } from "../../../lib/registration.mjs";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, Modal, SelectInput, TextInput } from "../../../components/ui";
+import { Avatar, Banner, Button, Empty, Field, Modal, SelectInput, TextInput } from "../../../components/ui";
 
 const EMPTY = { student_number: "", first_name: "", last_name: "", department_id: "", program_id: "", email: "", card_uid: "", school_class_id: "", course_id: "" };
 
@@ -158,7 +158,7 @@ export default function StudentsPage() {
                 <tr key={student.id} className="border-t border-slate-100">
                   <td className="px-3 py-2" dir="ltr">{student.student_number}</td>
                   <td className="px-3 py-2" dir="ltr">
-                    <Link className="text-teal-800" href={`/students/${student.id}`}>{student.first_name} {student.last_name}</Link>
+                    <span className="flex items-center gap-2"><Avatar showPhoto={false} name={`${student.first_name} ${student.last_name}`} size={28} /><Link className="text-teal-800" href={`/students/${student.id}`}>{student.first_name} {student.last_name}</Link></span>
                   </td>
                   <td className="px-3 py-2" dir="ltr">{student.department_name || student.class_name || "—"}</td>
                   <td className="px-3 py-2" dir="ltr">{student.program_name || "—"}</td>

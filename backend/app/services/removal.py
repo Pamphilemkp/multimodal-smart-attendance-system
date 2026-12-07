@@ -11,6 +11,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.services import profile_photo
 from app.core.errors import AppError
 from app.models import (
     AcademicUnit,
@@ -215,6 +216,7 @@ def _purge_student_owned_rows(db: Session, student_id: int) -> None:
         event_match = or_(event_match, RfidCardEvent.card_id.in_(card_ids))
     db.execute(delete(RfidCardEvent).where(event_match))
     db.execute(delete(FaceTemplate).where(FaceTemplate.student_id == student_id))
+    profile_photo.delete_photo(student_id)
     db.execute(delete(BiometricConsent).where(BiometricConsent.student_id == student_id))
     db.execute(delete(RFIDCard).where(RFIDCard.student_id == student_id))
     db.execute(delete(Enrollment).where(Enrollment.student_id == student_id))

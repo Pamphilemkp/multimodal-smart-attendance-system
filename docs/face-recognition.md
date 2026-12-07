@@ -38,7 +38,7 @@ URLs:
 - `https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx`
 - `https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx`
 
-Embeddings are stored as the ASCII prefix `SF1` plus the float32 bytes, then encrypted with Fernet (`FACE_EMBEDDING_KEY`). Photos are not written to disk.
+Embeddings are stored as the ASCII prefix `SF1` plus the float32 bytes, then encrypted with Fernet (`FACE_EMBEDDING_KEY`). Raw uploads are not written to disk; one downscaled encrypted preview per student is (see `privacy-and-security.md`).
 
 ## Decision rules
 

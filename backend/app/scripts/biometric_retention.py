@@ -22,6 +22,7 @@ from app.core.result_codes import CONSENT_PURPOSE
 from app.core.timeutil import utcnow
 from app.db.session import get_session_factory
 from app.models import BiometricConsent, FaceTemplate, Student
+from app.services import profile_photo
 from app.services.audit import write_audit
 
 
@@ -39,6 +40,7 @@ def run(inactive_days: int, apply: bool) -> list[tuple[str, int]]:
             found.append((student.student_number, len(templates)))
             if apply:
                 session.execute(delete(FaceTemplate).where(FaceTemplate.student_id == student.id))
+                profile_photo.delete_photo(student.id)
                 for consent in consents:
                     consent.is_active = False
                     consent.revoked_at = utcnow()

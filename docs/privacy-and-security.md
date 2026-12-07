@@ -15,7 +15,7 @@ Students who cannot or should not use biometrics still need a way to be marked p
 | Staff passwords | Argon2id hash. Never logged, never returned |
 | Device API keys | SHA-256 hash. The secret is shown once at creation or rotation |
 | Refresh tokens | SHA-256 hash. The cookie holds the secret |
-| Face photos | Decoded in memory and discarded. Not stored by default |
+| Face photos | Decoded in memory. Only a small encrypted preview (360 px, Fernet, file `profile_photos/<id>.jpg.enc` next to the database) is kept for the student page; it is never used for matching and is deleted with the enrollment, the student, or by the retention tool |
 | Face embeddings | Fernet ciphertext under `FACE_EMBEDDING_KEY`. Omitted from student API responses |
 | Card UID | Normalized text. It is an identifier, so treat exports as personal data |
 | Audit log | Actor, action, entity, timestamp, and short metadata. Do not put images or embeddings in that metadata |
@@ -54,9 +54,13 @@ Application logs may include device ids, result codes, and session ids. They mus
 | Revocation | `DELETE /students/{id}/face` deletes every template, marks consent revoked with `revoked_at`, writes audit entries. | same |
 | Revoked consent cannot be used | Verification loads templates only while an ACTIVE consent exists (defence in depth, added in this pass). A left-behind template with withdrawn consent returns `NO_FACE_TEMPLATE`. | same |
 | History preserved | Revocation deletes templates, not attendance rows, RFID rows or the student. | same |
-| Raw photographs | Decoded in memory, embedded, discarded. No file is written (tested against the temp folder and `backend/data`). The server returns no image. | same |
+| Raw photographs | Decoded in memory and embedded. No raw upload is written. One downscaled encrypted preview is stored and served only to signed-in staff (`GET /students/{id}/face/photo`, `no-store`). Devices never receive it. | same |
 | Embeddings encrypted | Stored as Fernet tokens (`FACE_EMBEDDING_KEY`). They never appear in API responses or logs (tested). Losing the key makes every template unreadable, so back the key up separately from the database backups. | same |
 | Errors and logs | API errors carry generic messages; the unhandled-error handler returns `Internal server error`. Similarity scores are stored on verification attempts (numbers only). | same |
 | Retention | No automatic deletion by default because the school has not set a period. `python -m app.scripts.biometric_retention --inactive-days N [--apply]` deletes the templates of students deactivated for at least N days; it is a dry run unless `--apply`, keeps all history, and prints student numbers only. | same |
 
 Open items for the school (policy, not code): the retention period, the consent wording and who may collect it, how a student withdraws in practice, and whether enrollment of minors needs guardian consent. The code records consent and enforces revocation; it does not decide these.
+
+## Profile photo preview (added after the first audit)
+
+A student page shows the photo that was used at enrollment. This reverses the earlier "no photo is kept" design, so it is limited: consent is required and the checkbox says the preview is kept; the file is resized to 360 px, encrypted with the same key as the templates, and stored outside the database (`PROFILE_PHOTO_DIR`, default beside the SQLite file). Back it up and protect it exactly like the database and `FACE_EMBEDDING_KEY`: without the key it cannot be read. Delete enrollment, delete student and `biometric_retention --apply` remove it. Students enrolled before this change have no preview until their face is enrolled again. Not tested: preview behaviour on PostgreSQL deployments with several app servers (the folder must then be shared storage).

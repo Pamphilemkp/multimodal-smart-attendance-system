@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { cardForm, rowsForSelect } from "../../../lib/editForms.mjs";
+import { pageSlice } from "../../../lib/paging.mjs";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, Pager, TextInput } from "../../../components/ui";
 
 export default function RfidPage() {
   const user = useSession();
@@ -16,19 +17,22 @@ export default function RfidPage() {
   const [notice, setNotice] = useState("");
   const [history, setHistory] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [cardPage, setCardPage] = useState(1);
 
-  async function load() {
+  async function load(wanted = cardPage) {
     const [cards, people] = await Promise.all([
-      api("/api/v1/rfid-cards?page_size=100"),
+      api(`/api/v1/rfid-cards?page_size=15&page=${wanted}`),
       api("/api/v1/students?page_size=200"),
     ]);
     setRows(cards);
+    setCardPage(cards.page || wanted);
     setStudents(people.items);
   }
 
   useEffect(() => {
     Promise.all([
-      api("/api/v1/rfid-cards?page_size=100"),
+      api("/api/v1/rfid-cards?page_size=15"),
       api("/api/v1/students?page_size=200"),
     ])
       .then(([cards, people]) => {
@@ -94,7 +98,7 @@ export default function RfidPage() {
                   <td className="px-3 py-2">{card.face_enrolled ? "Enrolled face" : "No enrolled face"}</td>
                   <td className="px-3 py-2">{card.is_active ? "Active" : "Inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
-                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then(setHistory).catch((err) => setError(err.message))}>History</button>
+                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/rfid-cards/${card.id}/history`).then((rows) => { setHistoryPage(1); setHistory(rows); }).catch((err) => setError(err.message))}>History</button>
                     {admin && <button type="button" className="text-teal-800" onClick={() => setEditing(cardForm(card))}>Edit</button>}
                     {admin && card.is_active && <button type="button" className="text-slate-600" onClick={() => deactivate(card.id)}>Deactivate</button>}
                     {admin && <button type="button" className="text-rose-700" onClick={() => remove(card)}>Delete</button>}
@@ -105,6 +109,7 @@ export default function RfidPage() {
           </table>
         </div>
       )}
+      {rows && <Pager page={rows.page} pages={rows.pages} total={rows.total} label="cards" onPage={(next) => load(next).catch((err) => setError(err.message))} />}
       {editing && (
         <form
           className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-3"
@@ -155,10 +160,11 @@ export default function RfidPage() {
           </div>
           {history.length === 0 && <p className="text-slate-500">No history rows for this card yet. New assignments are recorded from now on.</p>}
           <ul className="space-y-1">
-            {history.map((item) => (
+            {pageSlice(history, historyPage, 8).items.map((item) => (
               <li key={item.id}>{item.created_at?.replace("T", " ").slice(0, 19)} · {item.action} · UID {item.card_uid} · student {item.student_id ?? "—"}</li>
             ))}
           </ul>
+          <Pager page={pageSlice(history, historyPage, 8).page} pages={pageSlice(history, historyPage, 8).pages} total={history.length} onPage={setHistoryPage} label="history rows" />
         </section>
       )}
     </div>

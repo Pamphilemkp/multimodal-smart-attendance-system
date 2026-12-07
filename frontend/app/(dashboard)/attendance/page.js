@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { RESULT_HELP, badgeClass } from "../../../lib/results";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, Modal, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, Modal, Pager, TextInput } from "../../../components/ui";
 
 export default function AttendancePage() {
   const user = useSession();
@@ -27,8 +27,10 @@ export default function AttendancePage() {
   const [reason, setReason] = useState("");
   const [nextStatus, setNextStatus] = useState("excused");
 
-  async function load(next = filters) {
+  async function load(next = filters, pageNo = 1) {
     const params = new URLSearchParams();
+    params.set("page_size", "20");
+    params.set("page", String(pageNo));
     Object.entries(next).forEach(([key, value]) => {
       if (value) params.set(key, value);
     });
@@ -130,6 +132,7 @@ export default function AttendancePage() {
           </table>
         </div>
       )}
+      {rows && <Pager page={rows.page} pages={rows.pages} total={rows.total} label="records" onPage={(next) => load(filters, next).catch((err) => setError(err.message))} />}
       {correction && (
         <Modal title="Correct attendance" onClose={() => setCorrection(null)}>
           <form

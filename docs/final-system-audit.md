@@ -13,7 +13,7 @@ Labels: VERIFIED, PARTIALLY VERIFIED, NOT TESTED, FAILED. See `final-testing-gui
 | 7 | Real recognizer | Models install and load; real enroll/verify/reject paths run on public sample photos | PARTIALLY VERIFIED (pipeline yes; accuracy NOT TESTED) |
 | 8 | Accuracy / threshold | 0.363 is an uncalibrated default; no FAR/FRR measured | NOT TESTED |
 | 9 | Liveness | None implemented; documented as unprotected against photos and screens | FAILED (absent) |
-| 10 | Consent / revocation / retention | Consent required, revocation enforced at verification, no photos stored, encrypted embeddings, retention command | VERIFIED |
+| 10 | Consent / revocation / retention | Consent required, revocation enforced at verification, only an encrypted preview stored, encrypted embeddings, retention command | VERIFIED |
 | 11 | HTTPS backend side | Device protocol over TLS with chain and host checks, bad CA / host / expiry refused | VERIFIED (OpenSSL client) |
 | 12 | HTTPS on the ESP32 | Written, guarded by a test against `setInsecure`, not compiled | NOT TESTED |
 | 13 | PostgreSQL | Migration chain, downgrade, dump/restore, full test suite | VERIFIED on a throw-away PostgreSQL 16; SQLite→PostgreSQL data copy NOT TESTED |
