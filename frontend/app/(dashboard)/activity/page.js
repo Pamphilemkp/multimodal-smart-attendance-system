@@ -5,7 +5,7 @@ import ActivityRow from "../../../components/ActivityRow";
 import { api } from "../../../lib/api";
 import { formatSchoolDateTime } from "../../../lib/activity.mjs";
 import { badgeClass, explainResult } from "../../../lib/results";
-import { Banner, Empty } from "../../../components/ui";
+import { Banner, Empty, Pager } from "../../../components/ui";
 
 export default function ActivityPage() {
   const [tab, setTab] = useState("audit");
@@ -14,19 +14,22 @@ export default function ActivityPage() {
   const [timeZone, setTimeZone] = useState("Asia/Nicosia");
   const [error, setError] = useState("");
 
+  const [auditPage, setAuditPage] = useState(1);
+  const [failurePage, setFailurePage] = useState(1);
+
   useEffect(() => {
-    Promise.all([
-      api("/api/v1/audit-logs?page_size=50"),
-      api("/api/v1/activity/failures?page_size=50"),
-      api("/api/v1/settings"),
-    ])
-      .then(([logs, failed, settings]) => {
-        setAudit(logs);
-        setFailures(failed);
-        if (settings?.school_timezone) setTimeZone(settings.school_timezone);
-      })
+    api("/api/v1/settings")
+      .then((settings) => { if (settings?.school_timezone) setTimeZone(settings.school_timezone); })
       .catch((err) => setError(err.message));
   }, []);
+
+  useEffect(() => {
+    api(`/api/v1/audit-logs?page_size=15&page=${auditPage}`).then(setAudit).catch((err) => setError(err.message));
+  }, [auditPage]);
+
+  useEffect(() => {
+    api(`/api/v1/activity/failures?page_size=15&page=${failurePage}`).then(setFailures).catch((err) => setError(err.message));
+  }, [failurePage]);
 
   return (
     <div className="space-y-4">
@@ -44,6 +47,7 @@ export default function ActivityPage() {
           ))}
         </ul>
       )}
+      {tab === "audit" && audit && <Pager page={audit.page} pages={audit.pages} total={audit.total} label="events" onPage={setAuditPage} />}
       {tab === "failures" && failures && failures.items.length === 0 && <Empty>No failed verification attempts.</Empty>}
       {tab === "failures" && failures && failures.items.length > 0 && (
         <ul className="space-y-3">
@@ -57,6 +61,7 @@ export default function ActivityPage() {
           ))}
         </ul>
       )}
+      {tab === "failures" && failures && <Pager page={failures.page} pages={failures.pages} total={failures.total} label="failed attempts" onPage={setFailurePage} />}
     </div>
   );
 }

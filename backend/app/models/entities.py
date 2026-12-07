@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -51,8 +52,23 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+_ACTIVE = text("is_active")
+
+
 class Student(Base):
     __tablename__ = "students"
+    __table_args__ = (
+        # Emails are compared case-insensitively. NULL emails are not constrained.
+        Index(
+            "uq_students_email_lower",
+            func.lower(text("email")),
+            unique=True,
+            sqlite_where=text("email IS NOT NULL"),
+            postgresql_where=text("email IS NOT NULL"),
+        ),
+        # Student numbers are compared case-insensitively too ("S001" and "s001" are one student).
+        Index("uq_students_number_upper", func.upper(text("student_number")), unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_number: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
@@ -67,14 +83,54 @@ class Student(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
 
-class Building(Base):
-    """Fictional campus building. Rooms link here; names are examples, not real CIU rooms."""
+class University(Base):
+    """Top of the location hierarchy: University > Campus > Building > Floor > Room > Device."""
 
-    __tablename__ = "buildings"
+    __tablename__ = "universities"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     code: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Campus(Base):
+    __tablename__ = "campuses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    university_id: Mapped[int] = mapped_column(ForeignKey("universities.id", ondelete="RESTRICT"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    code: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Building(Base):
+    """Campus building. campus_id is nullable so buildings created before campuses existed keep working."""
+
+    __tablename__ = "buildings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campus_id: Mapped[int | None] = mapped_column(ForeignKey("campuses.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    code: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Floor(Base):
+    __tablename__ = "floors"
+    __table_args__ = (UniqueConstraint("building_id", "level", name="uq_floor_building_level"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    building_id: Mapped[int] = mapped_column(ForeignKey("buildings.id", ondelete="RESTRICT"), nullable=False, index=True)
+    level: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
@@ -85,6 +141,7 @@ class Classroom(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     building_id: Mapped[int | None] = mapped_column(ForeignKey("buildings.id", ondelete="SET NULL"), nullable=True, index=True)
+    floor_id: Mapped[int | None] = mapped_column(ForeignKey("floors.id", ondelete="SET NULL"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     code: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     location: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -105,12 +162,18 @@ class DeviceNode(Base):
     camera_capture_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Moves only when a physical terminal calls POST /api/v1/device/heartbeat with its own key.
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class RFIDCard(Base):
     __tablename__ = "rfid_cards"
+    __table_args__ = (
+        # One active card per student. Replaced or lost cards stay as inactive history rows.
+        Index("uq_rfid_one_active_per_student", "student_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -351,6 +414,9 @@ class Course(Base):
 
 class StudentClassAssignment(Base):
     __tablename__ = "student_class_assignments"
+    __table_args__ = (
+        Index("uq_student_class_active", "student_id", "school_class_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -362,6 +428,10 @@ class StudentClassAssignment(Base):
 
 class Enrollment(Base):
     __tablename__ = "enrollments"
+    __table_args__ = (
+        # A student holds at most one active enrollment per course. Changing class is a transfer.
+        Index("uq_enrollment_active_course", "student_id", "course_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -374,6 +444,9 @@ class Enrollment(Base):
 
 class TeacherClassAssignment(Base):
     __tablename__ = "teacher_class_assignments"
+    __table_args__ = (
+        Index("uq_teacher_class_active", "user_id", "school_class_id", unique=True, sqlite_where=_ACTIVE, postgresql_where=_ACTIVE),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
@@ -385,6 +458,17 @@ class TeacherClassAssignment(Base):
 
 class TeacherCourseAssignment(Base):
     __tablename__ = "teacher_course_assignments"
+    __table_args__ = (
+        Index(
+            "uq_teacher_course_active",
+            "user_id",
+            "course_id",
+            "school_class_id",
+            unique=True,
+            sqlite_where=_ACTIVE,
+            postgresql_where=_ACTIVE,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)

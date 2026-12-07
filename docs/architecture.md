@@ -47,7 +47,7 @@ The machine clock is UTC. Reports and the attendance date use the IANA zone in `
 
 ## Face data
 
-Enrollment stores an encrypted embedding, the model name, and the model version. The photo is decoded, measured, and discarded. Embeddings are Fernet-encrypted with `FACE_EMBEDDING_KEY`. Student and face-status responses do not include the embedding. Logs are not given passwords, API keys, images, or embeddings.
+Enrollment stores an encrypted embedding, the model name, and the model version. The photo is decoded and measured; a downscaled, encrypted preview is stored for the student page (`services/profile_photo.py`). Embeddings are Fernet-encrypted with `FACE_EMBEDDING_KEY`. Student and face-status responses do not include the embedding. Logs are not given passwords, API keys, images, or embeddings.
 
 Consent is a row with purpose `attendance_verification`. Deleting the enrollment deletes the template rows and revokes the consent.
 

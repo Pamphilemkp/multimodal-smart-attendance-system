@@ -33,3 +33,17 @@ button, input, select, textarea {
 table {
   border-collapse: collapse;
 }
+
+@keyframes countdown-pop {
+  0% { transform: scale(1.5); opacity: 0; }
+  25% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.85; }
+}
+
+.countdown-pop {
+  animation: countdown-pop 1s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-pop { animation: none; }
+}

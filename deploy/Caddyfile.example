@@ -1,0 +1,20 @@
+# Reverse proxy that terminates TLS in front of the API and the web app.
+# Caddy obtains and renews a public certificate automatically (Let's Encrypt) when attendance.example.org
+# resolves to this server and ports 80/443 are reachable. For a campus-internal name use a certificate
+# from the campus CA instead (see "tls" below) and put that CA in the ESP32 config (ROOT_CA_PEM).
+attendance.example.org {
+	encode gzip
+	# Device and API traffic -> FastAPI (bind uvicorn to 127.0.0.1:8000 only)
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	# Everything else -> Next.js (npm run start, bound to 127.0.0.1:3000)
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+	# Campus-issued certificate instead of automatic ones:
+	# tls /etc/ssl/attendance/fullchain.pem /etc/ssl/attendance/privkey.pem
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+}

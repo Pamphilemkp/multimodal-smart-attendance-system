@@ -190,3 +190,21 @@ Open from the timetable with `{ "timetable_entry_id" }`. The server copies cours
 | POST | `/dev/rfid/simulate` | Administrator plus CSRF. Same body as a device scan. HTTP 404 when `DEV_RFID_SIMULATION` is false or `ENVIRONMENT` is production. Does not use a device API key |
 
 The summary counts active students, cards, face profiles, classrooms, active devices, devices seen inside the online window, today's verified attendance, today's manual attendance, and today's failed attempts. Recent activity comes from the audit log. Empty lists are empty. The dashboard does not invent numbers.
+
+
+## Additions (integrity and simulator pass)
+
+- `POST /api/v1/academic/enrollments/{id}/transfer` body `{"school_class_id": int}` moves an active enrollment to another section of the same course (409 on conflict).
+- `POST /api/v1/device/heartbeat` (device key) -> `{"recorded": true}`; moves `last_heartbeat_at` only for real keys.
+- `GET /api/v1/system/diagnostics` (administrator) -> list of checks with status ok/warn/fail/info/off/unknown.
+- Device routes accept an administrator cookie + CSRF + header `X-Simulated-Device: <device_id>` instead of `X-Device-Key`, only for active simulation-mode devices, never in production. Such scans are recorded with source `development_simulation`.
+- Device payloads include `last_heartbeat_at`; `link_state` may be `inactive`.
+
+## Locations (administrator writes, any signed-in user reads)
+
+- `GET /api/v1/locations/tree` nested University → Campus → Building → Floor → Room → Devices.
+- `GET|POST /api/v1/universities`, `PATCH /universities/{id}`, `POST /universities/{id}/deactivate|activate`.
+- `GET|POST /api/v1/campuses` (`university_id` required), same verbs.
+- `GET|POST /api/v1/floors` (`building_id`, `level`, `name`), same verbs; one floor per level per building.
+- Buildings take an optional `campus_id`; rooms (`/classrooms`) take an optional `floor_id` (must belong to the room's building). `POST /buildings/{id}/activate` and `POST /classrooms/{id}/activate` were added.
+- 409 when deactivating a parent with active children or a room with an active device; 404 when a parent is missing or inactive. Device payloads include `location_path`.

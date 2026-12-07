@@ -730,6 +730,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         ]}
       />
 
+      {enrollment.id ? (
       <form
         className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4"
         onSubmit={async (event) => {
@@ -738,17 +739,32 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
             student_id: Number(enrollment.student_id),
             school_class_id: Number(enrollment.school_class_id),
           };
-          const path = enrollment.id
-            ? `/api/v1/enrollments/${enrollment.id}`
-            : `/api/v1/courses/${enrollment.course_id}/enrollments`;
-          const payload = enrollment.id ? { ...body, course_id: Number(enrollment.course_id) } : body;
-          const ok = await save(path, enrollment.id ? "PATCH" : "POST", payload, enrollment.id ? "Enrollment updated." : "Student enrolled in the course.");
+          const original = enrollment.id ? data.enrollments.find((item) => item.id === enrollment.id) : null;
+          const transfer = Boolean(
+            original &&
+              original.is_active &&
+              original.student_id === body.student_id &&
+              original.course_id === Number(enrollment.course_id) &&
+              original.school_class_id !== body.school_class_id
+          );
+          const path = transfer
+            ? `/api/v1/enrollments/${enrollment.id}/transfer`
+            : enrollment.id
+              ? `/api/v1/enrollments/${enrollment.id}`
+              : `/api/v1/courses/${enrollment.course_id}/enrollments`;
+          const payload = transfer ? { school_class_id: body.school_class_id } : enrollment.id ? { ...body, course_id: Number(enrollment.course_id) } : body;
+          const ok = await save(
+            path,
+            enrollment.id && !transfer ? "PATCH" : "POST",
+            payload,
+            transfer ? "Student transferred. The old enrollment is kept as history." : enrollment.id ? "Enrollment updated." : "Student enrolled in the course."
+          );
           if (ok) setEnrollment({ id: null, course_id: "", school_class_id: "", student_id: "" });
         }}
       >
         <div className="md:col-span-4">
-          <h2 className="font-semibold">{enrollment.id ? "Edit enrollment" : "Course enrollment"}</h2>
-          <p className="mt-1 text-xs text-slate-500">The student must already belong to the class. Removing an enrollment keeps attendance history.</p>
+          <h2 className="font-semibold">Edit enrollment</h2>
+          <p className="mt-1 text-xs text-slate-500">The student must already belong to the class. A student has one active enrollment per course. To move a student to another class, edit the enrollment and choose the new class: it is saved as a transfer and the old enrollment stays as history.</p>
         </div>
         <Field label="Course">
           <SelectInput value={enrollment.course_id} onChange={(event) => setEnrollment({ ...enrollment, course_id: event.target.value })} required>
@@ -773,6 +789,9 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           {enrollment.id ? <Button type="button" tone="quiet" onClick={() => setEnrollment({ id: null, course_id: "", school_class_id: "", student_id: "" })}>Cancel</Button> : null}
         </div>
       </form>
+      ) : (
+        <p className="text-xs text-slate-500">New students are added to a class and a course in the form above. Use Edit on an enrollment below to correct it or to transfer the student to another class.</p>
+      )}
       <LinkTable
         rows={data.enrollments}
         empty="No enrollments yet."

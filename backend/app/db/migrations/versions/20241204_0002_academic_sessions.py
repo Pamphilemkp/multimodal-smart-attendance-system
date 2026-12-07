@@ -202,7 +202,7 @@ def upgrade() -> None:
         batch.add_column(sa.Column("rfid_scanned_at", sa.DateTime(timezone=True), nullable=True))
         batch.add_column(sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True))
         batch.add_column(sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=True))
-        batch.add_column(sa.Column("is_late", sa.Boolean(), nullable=False, server_default=sa.text("0")))
+        batch.add_column(sa.Column("is_late", sa.Boolean(), nullable=False, server_default=sa.false()))
         batch.add_column(sa.Column("correction_reason", sa.String(500), nullable=True))
         batch.add_column(sa.Column("original_status", sa.String(32), nullable=True))
         batch.add_column(sa.Column("corrected_at", sa.DateTime(timezone=True), nullable=True))

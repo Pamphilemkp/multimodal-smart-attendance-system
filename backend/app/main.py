@@ -75,6 +75,20 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token", "X-Device-Key"],
     )
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if get_settings().environment == "production":
+            # Browsers and well-behaved clients refuse to talk plain http to this host afterwards.
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if request.url.path.startswith("/api/"):
+            # API answers carry personal data and results. Intermediaries must not cache them.
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     @app.exception_handler(AppError)
     async def app_error(_request: Request, exc: AppError):
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})

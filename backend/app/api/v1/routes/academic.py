@@ -14,6 +14,7 @@ from app.schemas.dto import (
     CourseOut,
     CourseUpdate,
     EnrollmentIn,
+    EnrollmentTransferIn,
     EnrollmentOut,
     EnrollmentUpdate,
     OpenSessionIn,
@@ -191,6 +192,11 @@ def enroll(course_id: int, body: EnrollmentIn, user: User = Depends(require_admi
     return academic.enroll_student(db, course_id, body.school_class_id, body.student_id, user.id)
 
 
+@router.post("/enrollments/{enrollment_id}/transfer", response_model=EnrollmentOut)
+def transfer_enrollment(enrollment_id: int, body: EnrollmentTransferIn, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return academic.transfer_enrollment(db, enrollment_id, body.school_class_id, user.id)
+
+
 @router.patch("/enrollments/{enrollment_id}", response_model=EnrollmentOut)
 def update_enrollment(enrollment_id: int, body: EnrollmentUpdate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     return academic.update_enrollment(db, enrollment_id, body.model_dump(exclude_unset=True), user.id)
@@ -332,6 +338,11 @@ def open_session(body: OpenSessionIn, user: User = Depends(get_current_user), db
 @router.post("/attendance-sessions/{session_id}/close", response_model=AttendanceSessionOut)
 def close_session(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return sessions.pack_session(db, sessions.close_session(db, user, session_id))
+
+
+@router.post("/attendance-sessions/{session_id}/reopen", response_model=AttendanceSessionOut)
+def reopen_session(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return sessions.pack_session(db, sessions.reopen_session(db, user, session_id))
 
 
 @router.post("/attendance-sessions/{session_id}/cancel", response_model=AttendanceSessionOut)

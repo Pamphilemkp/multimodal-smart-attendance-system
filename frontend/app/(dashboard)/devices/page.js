@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, LtrText, Modal, TextInput } from "../../../components/ui";
+import { Banner, Button, Empty, Field, LtrText, Modal, Pager, TextInput } from "../../../components/ui";
+import { pageSlice } from "../../../lib/paging.mjs";
 import { deviceForm, rowsForSelect } from "../../../lib/editForms.mjs";
 import { deviceLinkLabel, isDeviceErrorEvent, isSimulationDevice } from "../../../lib/devices.mjs";
 import { formatCampusTime } from "../../../lib/hubPhase.mjs";
@@ -11,7 +12,7 @@ import { formatCampusTime } from "../../../lib/hubPhase.mjs";
 const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", device_mode: "physical", camera_capture_url: "" };
 
 function classOptionLabel(item) {
-  const place = item.room_name ? item.room_name : "no room yet";
+  const place = item.location_path ? item.location_path : item.room_name ? item.room_name : "no room yet";
   return `${item.code} · ${item.name} · ${place}`;
 }
 
@@ -25,6 +26,7 @@ export default function DevicesPage() {
   const [form, setForm] = useState(EMPTY);
   const [secret, setSecret] = useState("");
   const [events, setEvents] = useState(null);
+  const [eventPageNo, setEventPageNo] = useState(1);
   const [editing, setEditing] = useState(null);
 
   function classIdForDevice(device) {
@@ -157,7 +159,7 @@ export default function DevicesPage() {
                   <td className="px-3 py-2">{device.last_seen_at ? formatCampusTime(device.last_seen_at, "Asia/Nicosia") : "No successful device call"}</td>
                   <td className="px-3 py-2">{deviceLinkLabel(device)}{device.is_active ? "" : " · inactive"}</td>
                   <td className="px-3 py-2 text-right space-x-3">
-                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then(setEvents).catch((err) => setError(err.message))}>Activity</button>
+                    <button type="button" className="text-teal-800" onClick={() => api(`/api/v1/devices/${device.id}/events`).then((list) => { setEventPageNo(1); setEvents(list); }).catch((err) => setError(err.message))}>Activity</button>
                     {admin && <button type="button" className="text-teal-800" onClick={() => setEditing(deviceForm(device, classIdForDevice(device)))}>Edit</button>}
                     {admin && <button type="button" className="text-teal-800" onClick={async () => {
                       if (!window.confirm("Regenerate the API key? The previous key stops working immediately.")) return;
@@ -197,10 +199,11 @@ export default function DevicesPage() {
           {events.length === 0 && <p className="text-slate-500">No scans recorded for this device.</p>}
           <h3 className="mt-3 font-medium">RFID events</h3>
           <ul className="space-y-1">
-            {events.map((item) => (
+            {pageSlice(events, eventPageNo, 10).items.map((item) => (
               <li key={item.id}>{item.created_at_local || formatCampusTime(item.created_at, "Asia/Nicosia")} · {item.event_type} · {item.result_code || item.processing_status}</li>
             ))}
           </ul>
+          <Pager page={pageSlice(events, eventPageNo, 10).page} pages={pageSlice(events, eventPageNo, 10).pages} total={events.length} onPage={setEventPageNo} label="events" />
           <h3 className="mt-3 font-medium">Errors</h3>
           {events.filter(isDeviceErrorEvent).length === 0 && <p className="text-slate-500">No rejected scans in this list.</p>}
           <ul className="space-y-1">

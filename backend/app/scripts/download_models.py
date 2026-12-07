@@ -7,7 +7,6 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from app.core.config import get_settings
 
 MODELS = {
     "face_detection_yunet_2023mar.onnx": {
@@ -30,7 +29,12 @@ def _sha256(path: Path) -> str:
 
 
 def main() -> int:
-    target = Path(sys.argv[1] if len(sys.argv) > 1 else get_settings().recognition_model_dir)
+    if len(sys.argv) > 1:
+        target = Path(sys.argv[1])
+    else:
+        from app.core.config import get_settings
+
+        target = Path(get_settings().recognition_model_dir)
     target.mkdir(parents=True, exist_ok=True)
     for name, spec in MODELS.items():
         path = target / name
@@ -38,7 +42,16 @@ def main() -> int:
             print(f"Already present: {path}")
             continue
         print(f"Downloading {name}")
-        urllib.request.urlretrieve(spec["url"], path)
+        # The checksum below is the only trust anchor, so a mirror is as safe as the first URL.
+        mirror = spec["url"].replace("https://github.com/opencv/opencv_zoo/raw/main/", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/")
+        for url in (spec["url"], mirror):
+            try:
+                urllib.request.urlretrieve(url, path)
+                break
+            except OSError as exc:
+                print(f"  {url} failed: {exc}", file=sys.stderr)
+        else:
+            return 1
         actual = _sha256(path)
         if actual != spec["sha256"]:
             path.unlink(missing_ok=True)

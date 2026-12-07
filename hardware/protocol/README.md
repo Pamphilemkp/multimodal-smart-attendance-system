@@ -30,7 +30,21 @@ The optional PC serial adapter is a different line, `RFID:<uid>`, and it is not 
 
 `GET /api/v1/device/sessions/{session_id}` with the same key. Stop when `state` is `completed`. `image_required` is true only while a picture is still required.
 
-The picture, when the camera path is real, is `POST /api/v1/device/sessions/{session_id}/image` with multipart field `image`. Do not assume the ESP32-CAM serves `/capture`.
+## Controller to camera (UART1)
+
+```text
+controller -> camera:  SNAP\n
+camera -> controller:  JPEG <byte_count>\n<raw bytes>\nEND\n
+camera -> controller:  CAMERA_ERROR\n
+```
+
+The controller rejects the frame unless it starts `FF D8`, ends `FF D9`, has exactly `byte_count` bytes, and is at most 60000 bytes. It then uploads it with `POST /api/v1/device/sessions/{session_id}/image`, multipart field `image`, file name `frame.jpg` (the server requires a `.jpg`, `.jpeg` or `.png` name). Up to 3 attempts with the same frame; the server returns the stored result for a session that already completed. Do not assume the ESP32-CAM serves `/capture`.
+
+## Heartbeat
+
+`POST /api/v1/device/heartbeat`, body `{}`, header `X-Device-Key`, every 30 s while idle.
+
+Status: the backend side is tested over real HTTP. The sketches are not compiled or run on boards.
 
 ## Result to lamps and buzzer
 
@@ -45,3 +59,8 @@ Show `display_message` on the character LCD. Branch the lamps and the buzzer on 
 | `NETWORK_ERROR` (local only, the board cannot reach the server) | off | blink | failure beep |
 
 `FACE_VERIFIED` with `attendance_created` false is not success. Use the failure beep and the red lamp.
+
+
+## Transport security
+
+Production calls use `https://` with certificate-chain and host-name validation (CA pinned in `config.h`). The sketch refuses plain http unless `ALLOW_INSECURE_HTTP` is compiled in for bench work, and a failed TLS handshake is reported locally as `NETWORK_ERROR`. See `../README.md` ("HTTPS between the controller and the server").

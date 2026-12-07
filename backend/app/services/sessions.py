@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.result_codes import SESSION_CLOSED, display_for
-from app.core.timeutil import combine_local, format_local, local_date, utcnow, weekday_name
+from app.core.timeutil import as_utc, combine_local, format_local, local_date, utcnow, weekday_name
 from app.models import (
     AttendanceRecord,
     AttendanceSession,
@@ -144,10 +144,17 @@ def close_session(db: Session, actor: User, session_id: int) -> AttendanceSessio
     require_session_manager(db, actor, row.course_id, row.school_class_id)
     if row.status != "open":
         raise AppError("Only an open session can be closed", 409)
+    _close_row(db, row, actor.id, "attendance_session.closed")
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def _close_row(db: Session, row: AttendanceSession, actor_id: int | None, action: str) -> int:
     now = utcnow()
     row.status = "closed"
     row.closed_at = now
-    row.closed_by_user_id = actor.id
+    row.closed_by_user_id = actor_id
     row.updated_at = now
     pending = db.scalars(
         select(VerificationSession).where(
@@ -163,15 +170,98 @@ def close_session(db: Session, actor: User, session_id: int) -> AttendanceSessio
         item.attendance_created = False
     write_audit(
         db,
-        actor.id,
-        "attendance_session.closed",
+        actor_id,
+        action,
         "attendance_session",
         row.id,
         {"course_id": row.course_id, "school_class_id": row.school_class_id, "pending_checks": len(pending)},
     )
+    return len(pending)
+
+
+def reopen_session(db: Session, actor: User, session_id: int) -> AttendanceSession:
+    """A stopped lesson can be reopened until its timetable end time. It then stays open until someone stops it or the lesson ends."""
+    row = db.get(AttendanceSession, session_id)
+    if row is None:
+        raise AppError("Attendance session not found", 404)
+    require_session_manager(db, actor, row.course_id, row.school_class_id)
+    if row.status != "closed":
+        raise AppError("Only a stopped session can be reopened", 409)
+    now = utcnow()
+    if as_utc(row.ends_at) <= now:
+        raise AppError("The lesson time is over. Open a new manual session instead.", 409)
+    _ensure_no_other_open(db, row.classroom_id, row.school_class_id, row.id)
+    row.status = "open"
+    row.closed_at = None
+    row.closed_by_user_id = None
+    row.updated_at = now
+    write_audit(db, actor.id, "attendance_session.reopened", "attendance_session", row.id, {"course_id": row.course_id, "school_class_id": row.school_class_id})
     db.commit()
     db.refresh(row)
     return row
+
+
+def sync_timetable_sessions(db: Session, now: datetime | None = None) -> int:
+    """Start lessons whose timetable time has come and end timetable lessons whose time is over.
+
+    A lesson that someone stopped is left alone (it can be reopened). Idempotent; returns how many sessions changed.
+    """
+    from types import SimpleNamespace
+
+    from app.core.config import get_settings
+
+    if not get_settings().auto_timetable_sessions:
+        return 0
+    now = now or utcnow()
+    zone = get_runtime(db).school_timezone
+    today = local_date(now, zone)
+    clock = _local_clock(now, zone)
+    changed = 0
+    for row in db.scalars(select(AttendanceSession).where(AttendanceSession.status == "open", AttendanceSession.activation_mode == "timetable")).all():
+        if as_utc(row.ends_at) <= now:
+            _close_row(db, row, None, "attendance_session.auto_closed")
+            changed += 1
+    system = SimpleNamespace(id=None)
+    entries = db.scalars(
+        select(TimetableEntry).where(
+            TimetableEntry.is_active.is_(True),
+            TimetableEntry.day_of_week == today.weekday(),
+            TimetableEntry.start_time <= clock,
+            TimetableEntry.end_time > clock,
+        )
+    ).all()
+    for entry in entries:
+        if (entry.valid_from and today < entry.valid_from) or (entry.valid_until and today > entry.valid_until):
+            continue
+        taken = db.scalar(select(AttendanceSession.id).where(AttendanceSession.timetable_entry_id == entry.id, AttendanceSession.session_date == today))
+        if taken is not None:
+            continue
+        try:
+            room_id = room_id_for_class(db, entry.school_class_id, entry.classroom_id)
+            if room_id is None:
+                continue
+            _ensure_no_other_open(db, room_id, entry.school_class_id, None)
+            _insert(
+                db,
+                course_id=entry.course_id,
+                school_class_id=entry.school_class_id,
+                teacher_user_id=entry.teacher_user_id,
+                classroom_id=room_id,
+                timetable_entry_id=entry.id,
+                session_date=today,
+                starts_at=combine_local(today, entry.start_time, zone),
+                ends_at=combine_local(today, entry.end_time, zone),
+                actor=system,
+                activation_mode="timetable",
+                manual_reason=None,
+                action="attendance_session.auto_opened",
+            )
+            changed += 1
+        except AppError:
+            db.rollback()
+    if changed:
+        db.commit()
+    return changed
 
 
 def cancel_session(db: Session, actor: User, session_id: int, reason: str) -> AttendanceSession:
@@ -208,6 +298,7 @@ def get_session(db: Session, user: User, session_id: int) -> AttendanceSession:
 
 
 def list_sessions(db: Session, user: User, status: str | None, on_date: date | None, school_class_id: int | None, course_id: int | None):
+    sync_timetable_sessions(db)
     stmt = select(AttendanceSession)
     allowed = visible_class_ids(db, user)
     if allowed is not None:
@@ -240,6 +331,7 @@ def session_activity(db: Session, user: User, session_id: int) -> dict:
 
 
 def teaching_board(db: Session, user: User) -> dict:
+    sync_timetable_sessions(db)
     runtime = get_runtime(db)
     zone = runtime.school_timezone
     today = local_date(utcnow(), zone)
@@ -437,5 +529,9 @@ def _local_clock(moment: datetime, zone: str) -> time:
 
 
 def _add_minutes(clock: time, minutes: int) -> time:
-    base = datetime(2000, 1, 1, clock.hour, clock.minute, clock.second) + timedelta(minutes=minutes)
+    """Add minutes without wrapping past midnight: a session opened at 23:30 ends at 23:59:59, not at 00:15."""
+    start = datetime(2000, 1, 1, clock.hour, clock.minute, clock.second)
+    base = start + timedelta(minutes=minutes)
+    if base.date() != start.date():
+        return time(23, 59, 59)
     return time(base.hour, base.minute, base.second)

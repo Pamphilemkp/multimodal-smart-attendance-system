@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
 
     school_timezone: str = "Asia/Nicosia"
+    # Open a session by itself when a timetable lesson starts, close it when the lesson ends.
+    auto_timetable_sessions: bool = True
     late_grace_minutes: int = 5
     verification_session_seconds: int = 30
     camera_capture_delay_ms: int = 800

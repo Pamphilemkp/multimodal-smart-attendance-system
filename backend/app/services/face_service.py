@@ -1,4 +1,4 @@
-"""Enrollment stores an encrypted embedding and a revocable consent row. Photos are not stored."""
+"""Enrollment stores an encrypted embedding and a revocable consent row. The only picture kept is a small encrypted preview for the student page (see profile_photo.py)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from app.devices.cameras import decode_image
 from app.models import BiometricConsent, FaceTemplate, Student
 from app.recognition.factory import get_recognition_adapter
 from app.services.audit import write_audit
+from app.services import profile_photo
 from app.services.runtime import get_runtime
 
 
@@ -54,6 +55,7 @@ def face_status(db: Session, student_id: int) -> dict:
         "consent_purpose": CONSENT_PURPOSE if consent is not None else None,
         "model_name": latest.model_name if latest else None,
         "model_version": latest.model_version if latest else None,
+        "has_photo": profile_photo.has_photo(student_id),
     }
 
 
@@ -109,6 +111,7 @@ def enroll_face(db: Session, student_id: int, image_bytes: bytes, filename: str 
     write_audit(db, actor_id, "face.enrolled", "face_template", template.id, {"student_id": student_id, "model_name": adapter.model_name})
     db.commit()
     db.refresh(template)
+    profile_photo.save_photo(student_id, image)
     count = len(db.scalars(select(FaceTemplate).where(FaceTemplate.student_id == student_id, FaceTemplate.is_active.is_(True))).all())
     return {
         "student_id": student_id,
@@ -125,6 +128,7 @@ def delete_enrollment(db: Session, student_id: int, actor_id: int) -> dict:
     if student is None:
         raise AppError("Student not found", 404)
     db.execute(delete(FaceTemplate).where(FaceTemplate.student_id == student_id))
+    profile_photo.delete_photo(student_id)
     consents = db.scalars(select(BiometricConsent).where(BiometricConsent.student_id == student_id, BiometricConsent.is_active.is_(True))).all()
     now = utcnow()
     for consent in consents:

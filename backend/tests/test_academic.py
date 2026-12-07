@@ -189,7 +189,7 @@ def test_timetable_resolution_conflict_and_duplicate_session(client, admin):
             "manual_reason": "Trying to open a second session",
         },
     )
-    assert duplicate.status_code == 409
+    assert duplicate.status_code == 409, duplicate.text
     pending = _scan(client, device["api_key"], "AAAA1111", "evt-slot")
     assert pending.json()["result_code"] == "VERIFICATION_PENDING"
     assert _image(client, device["api_key"], pending.json()["session_id"], "probe:AAA").json()["result_code"] == "FACE_VERIFIED"
@@ -503,3 +503,61 @@ def test_face_outcomes_still_do_not_mark_attendance(client, admin):
     )
     assert captured.json()["result_code"] == "CAMERA_ERROR"
     assert attendance_count() == 0
+
+
+def test_timetable_lesson_opens_by_itself_stays_stopped_and_closes_at_its_end(client, admin, monkeypatch):
+    from app.core.config import get_settings
+    from app.core.timeutil import combine_local
+    from app.db.session import get_session_factory
+    from app.services.sessions import sync_timetable_sessions
+
+    monkeypatch.setattr(get_settings(), "auto_timetable_sessions", True)
+    room, device = _world(client)
+    group = post(client, "/api/v1/school-classes", json={"name": "Year 10", "code": "Y10"})
+    course = post(client, "/api/v1/courses", json={"name": "Mathematics", "code": "MATH"})
+    today = local_date(utcnow(), "Asia/Nicosia")
+    slot = post(client, "/api/v1/timetable", json={
+        "course_id": course.json()["id"], "school_class_id": group.json()["id"], "teacher_user_id": admin["id"],
+        "classroom_id": room["id"], "day_of_week": today.weekday(), "start_time": "08:00:00", "end_time": "08:45:00",
+    })
+    assert slot.status_code == 201
+    from datetime import time as clock
+
+    def at(hour, minute):
+        return combine_local(today, clock(hour, minute), "Asia/Nicosia")
+
+    with get_session_factory()() as db:
+        assert sync_timetable_sessions(db, at(7, 30)) == 0, "nothing before the lesson starts"
+        assert sync_timetable_sessions(db, at(8, 10)) == 1, "the lesson opens by itself"
+        assert sync_timetable_sessions(db, at(8, 11)) == 0, "idempotent"
+    from app.models import AttendanceSession
+
+    with get_session_factory()() as db:
+        rows = db.scalars(select(AttendanceSession)).all()
+        assert len(rows) == 1 and rows[0].activation_mode == "timetable" and rows[0].status == "open"
+        session_id = rows[0].id
+    assert post(client, f"/api/v1/attendance-sessions/{session_id}/close").status_code == 200
+    with get_session_factory()() as db:
+        assert sync_timetable_sessions(db, at(8, 20)) == 0, "a stopped lesson is not reopened by the timetable"
+        assert db.get(AttendanceSession, session_id).status == "closed"
+    # Reopen: the route uses the real clock, so use a manual session that ends 45 minutes from now.
+    group2 = post(client, "/api/v1/school-classes", json={"name": "Year 11", "code": "Y11"})
+    manual = post(client, "/api/v1/attendance-sessions/open", json={
+        "course_id": course.json()["id"], "school_class_id": group2.json()["id"], "classroom_id": room["id"],
+        "manual_reason": "Automated reopen test session",
+    })
+    assert manual.status_code == 200, manual.text
+    mid = manual.json()["id"]
+    assert post(client, f"/api/v1/attendance-sessions/{mid}/close").status_code == 200
+    again = post(client, f"/api/v1/attendance-sessions/{mid}/reopen")
+    assert again.status_code == 200 and again.json()["status"] == "open"
+    assert post(client, f"/api/v1/attendance-sessions/{mid}/reopen").status_code == 409
+    with get_session_factory()() as db:
+        timetable_id = session_id
+        db.get(AttendanceSession, mid).status = "closed"
+        db.commit()
+        db.get(AttendanceSession, timetable_id).status = "open"
+        db.commit()
+        assert sync_timetable_sessions(db, at(8, 50)) == 1, "the timetable ends the lesson"
+        closed = db.get(AttendanceSession, timetable_id)
+        assert closed.status == "closed" and closed.closed_by_user_id is None

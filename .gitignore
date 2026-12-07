@@ -53,6 +53,7 @@ logs/
 # Node / Next.js
 node_modules/
 frontend/.next/
+frontend/.next-e2e/
 frontend/out/
 frontend/build/
 npm-debug.log*

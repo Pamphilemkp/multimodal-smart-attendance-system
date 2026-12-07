@@ -212,6 +212,7 @@ class BuildingIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
     code: str | None = Field(default=None, max_length=64)
+    campus_id: int | None = None
 
     @field_validator("name")
     @classmethod
@@ -236,6 +237,7 @@ class BuildingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=200)
     code: str | None = Field(default=None, max_length=64)
+    campus_id: int | None = None
     is_active: bool | None = None
 
     @field_validator("code", mode="before")
@@ -251,6 +253,7 @@ class BuildingUpdate(BaseModel):
 
 class BuildingOut(ORMModel):
     id: int
+    campus_id: int | None = None
     name: str
     code: str | None = None
     is_active: bool
@@ -264,6 +267,7 @@ class ClassroomIn(BaseModel):
     code: str | None = Field(default=None, max_length=64)
     location: str | None = Field(default=None, max_length=300)
     building_id: int | None = None
+    floor_id: int | None = None
 
     @field_validator("name")
     @classmethod
@@ -290,6 +294,7 @@ class ClassroomUpdate(BaseModel):
     code: str | None = Field(default=None, max_length=64)
     location: str | None = Field(default=None, max_length=300)
     building_id: int | None = None
+    floor_id: int | None = None
     is_active: bool | None = None
 
     @field_validator("code", "location", mode="before")
@@ -306,6 +311,7 @@ class ClassroomUpdate(BaseModel):
 class ClassroomOut(ORMModel):
     id: int
     building_id: int | None = None
+    floor_id: int | None = None
     name: str
     code: str | None = None
     location: str | None
@@ -378,6 +384,7 @@ class DeviceOut(ORMModel):
     name: str
     classroom_id: int | None
     classroom_code: str | None = None
+    location_path: str | None = None
     classroom_name: str | None = None
     room_name: str | None = None
     school_class_id: int | None = None
@@ -388,6 +395,7 @@ class DeviceOut(ORMModel):
     link_state: str = "offline"
     camera_capture_url: str | None
     last_seen_at: datetime | None
+    last_heartbeat_at: datetime | None = None
     online: bool
     is_active: bool
     created_at: datetime
@@ -443,6 +451,7 @@ class FaceStatusOut(BaseModel):
     consent_purpose: str | None = None
     model_name: str | None = None
     model_version: str | None = None
+    has_photo: bool = False
 
 
 class FaceEnrollOut(BaseModel):
@@ -963,6 +972,11 @@ class EnrollmentIn(BaseModel):
     school_class_id: int
 
 
+class EnrollmentTransferIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    school_class_id: int
+
+
 class EnrollmentOut(ORMModel):
     id: int
     student_id: int
@@ -1154,3 +1168,86 @@ class DeviceEventOut(BaseModel):
     result_code: str | None
     created_at: datetime
     created_at_local: str | None = None
+
+
+class _NamedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name", check_fields=False)
+    @classmethod
+    def strip_name(cls, value):
+        if value is None:
+            return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Name is required")
+        return cleaned
+
+    @field_validator("code", "address", mode="before", check_fields=False)
+    @classmethod
+    def blank_optional(cls, value):
+        return _blank_to_none(value)
+
+    @field_validator("code", check_fields=False)
+    @classmethod
+    def compact_code(cls, value):
+        return _optional_code(value)
+
+
+class UniversityIn(_NamedIn):
+    name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+
+
+class UniversityUpdate(_NamedIn):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+
+
+class UniversityOut(ORMModel):
+    id: int
+    name: str
+    code: str | None = None
+    is_active: bool
+
+
+class CampusIn(_NamedIn):
+    university_id: int
+    name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+    address: str | None = Field(default=None, max_length=300)
+
+
+class CampusUpdate(_NamedIn):
+    university_id: int | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+    address: str | None = Field(default=None, max_length=300)
+
+
+class CampusOut(ORMModel):
+    id: int
+    university_id: int
+    name: str
+    code: str | None = None
+    address: str | None = None
+    is_active: bool
+
+
+class FloorIn(_NamedIn):
+    building_id: int
+    level: int = Field(ge=-5, le=200)
+    name: str = Field(min_length=1, max_length=100)
+
+
+class FloorUpdate(_NamedIn):
+    level: int | None = Field(default=None, ge=-5, le=200)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class FloorOut(ORMModel):
+    id: int
+    building_id: int
+    level: int
+    name: str
+    is_active: bool

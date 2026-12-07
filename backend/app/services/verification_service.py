@@ -14,6 +14,7 @@ from app.core.result_codes import (
     ALREADY_MARKED,
     AMBIGUOUS_SESSION,
     CAMERA_ERROR,
+    CONSENT_PURPOSE,
     CLASSROOM_MISMATCH,
     DEVICE_ERROR,
     FACE_MISMATCH,
@@ -36,6 +37,7 @@ from app.devices.cameras import CameraError, capture_frame, decode_image
 from app.models import (
     AttendanceRecord,
     AttendanceSession,
+    BiometricConsent,
     Classroom,
     Course,
     DeviceEvent,
@@ -324,6 +326,18 @@ def _recognize(db: Session, session: VerificationSession, image, runtime) -> Dev
 
 
 def _templates_for_student(db: Session, student_id: int, model_name: str) -> list[TemplateView]:
+    # Defence in depth: a template is usable only while an ACTIVE consent for this purpose exists.
+    # Revocation deletes the templates as well, but this check means a revoked consent stops
+    # matching even if a template row were somehow left behind.
+    consent = db.scalar(
+        select(BiometricConsent.id).where(
+            BiometricConsent.student_id == student_id,
+            BiometricConsent.is_active.is_(True),
+            BiometricConsent.purpose == CONSENT_PURPOSE,
+        ).limit(1)
+    )
+    if consent is None:
+        return []
     rows = db.scalars(
         select(FaceTemplate).where(
             FaceTemplate.student_id == student_id,
@@ -415,6 +429,9 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
 
 
 def _resolve_open_session(db: Session, device: DeviceNode, scanned_at, zone_name: str):
+    from app.services.sessions import sync_timetable_sessions
+
+    sync_timetable_sessions(db, scanned_at)
     opens = db.scalars(
         select(AttendanceSession).where(
             AttendanceSession.classroom_id == device.classroom_id,

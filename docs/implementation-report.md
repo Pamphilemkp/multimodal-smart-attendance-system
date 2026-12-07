@@ -10,7 +10,7 @@ The Multimodal Smart Attendance System is implemented in this repository as a Fa
 - Result codes for the firmware: `STUDENT_NOT_FOUND`, `VERIFICATION_PENDING`, `FACE_VERIFIED`, `FACE_MISMATCH`, `NO_FACE_DETECTED`, `MULTIPLE_FACES_DETECTED`, `CAMERA_ERROR`, `SESSION_EXPIRED`, `ALREADY_MARKED`, `DEVICE_ERROR`.
 - Duplicate attendance is blocked by a unique constraint on student, classroom, and school-local date. Device retries are blocked by a unique `(device, event_id)` row.
 - Manual attendance requires a reason and writes an audit log. It does not convert a failed session into `FACE_VERIFIED`.
-- OpenCV 4.14 YuNet and SFace, cosine similarity, Fernet-encrypted embeddings, consent rows, and a model download script. Photos are not stored.
+- OpenCV 4.14 YuNet and SFace, cosine similarity, Fernet-encrypted embeddings, consent rows, and a model download script. Only a small encrypted preview is kept for the student page.
 - Camera providers for a configured HTTP URL, a direct upload, and an optional local USB camera. An optional serial reader parses `RFID:<uid>` and calls the same scan service.
 - Reports, CSV export, dashboard counts from the database, and a development RFID page that is disabled in production.
 - A JavaScript dashboard with login, overview, students, RFID, classrooms, devices, attendance, reports, activity, settings, and the development simulation. Empty, loading, and error states are in the pages. Cookies stay HttpOnly. The browser does not use `localStorage` for the session.

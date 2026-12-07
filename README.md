@@ -278,7 +278,7 @@ Production ignores the flag and the route stays HTTP 404.
 9. On **Devices** (`/devices`), **Create device** and choose that class. Leave the camera capture URL empty unless you have confirmed the firmware URL. Copy the API key when it is shown if a physical node needs it. The simulator does not use the key. You can also choose the device on the class form in Academics.
 10. On **Academics**, **Add timetable entry** for the course, class, and lecturer when you want a weekly lesson. The room follows the class. A manual test does not require that row.
 11. Open **Local testing** (`/dev/simulate`). Choose the class and the course, and the date, write a reason, and press **Open manual session**. The page shows the open session, the class code, the course, the room, and the device in that room. Opening the session does not mark anyone present. **My classes** (`/teaching`) can open the same kind of session; **Continue this session on Local testing** returns to the scan.
-12. On that page, select the device in the room and the card, or type the UID. Press **Simulate RFID scan**. The student name is the one the server derived from the card. When the result is waiting for a picture, the laptop camera opens. Allow the prompt, face the camera, and press **Capture and verify**. The page counts down from 3 and uploads one JPEG with the verification session id. Attendance is saved only when the result says it matches and `attendance_created` is true. A mismatch says it does not match and saves nothing.
+12. On that page, select the device in the room and the card, or type the UID. Press **Simulate RFID scan**. The student name is the one the server derived from the card. When the result is waiting for a picture, the laptop camera opens by itself about 3 seconds later. Allow the prompt and face the camera. The page counts down from 3 and uploads one JPEG with the verification session id. Attendance is saved only when the result says it matches and `attendance_created` is true. A mismatch says it does not match and saves nothing.
 
 The camera works on `http://localhost` or `http://127.0.0.1`, and on HTTPS. Another `http` host is blocked by the browser. Closing the panel or leaving the page stops the camera tracks. If the browser denies the camera, or no camera is present, the page says so. If the API is down, the page says: "The server could not be reached. Check that the API is running, then try again."
 
@@ -333,3 +333,25 @@ Do not paste real secrets into issues, screenshots, or chat.
 - [docs/privacy-and-security.md](docs/privacy-and-security.md)
 - [docs/testing-plan.md](docs/testing-plan.md)
 - [docs/implementation-report.md](docs/implementation-report.md)
+
+
+## Verification, demo data and diagnostics
+
+```bash
+cd backend && python -m pytest                       # backend suite
+cd backend && python -m tools.run_scenarios          # ten scenarios on a throw-away DB (simulated recognition)
+cd backend && python -m app.demo init                # isolated demo database; `status`, `reset --yes`
+cd backend && python -m app.scripts.backup_db backup # online SQLite backup
+cd frontend && node e2e/run.mjs                      # Playwright browser tests (see docs/final-testing-guide.md)
+```
+
+The laptop simulator now uses the same device routes as the hardware. Admin page **System diagnostics** shows database, migration, index, recognizer and device health. Read `docs/final-system-audit.md`, `docs/database-integrity.md`, `docs/final-testing-guide.md`, `docs/production-readiness.md` and `hardware/README.md`. Hardware sketches are not compiled or run on boards.
+
+## Production and verification additions
+
+- **Before upgrading a real database:** `python -m app.scripts.backup_db backup`, `python -m app.scripts.integrity_report`, `python -m app.scripts.backup_db rehearse`. See `docs/database-integrity.md`.
+- **Locations page** (administrator): University → Campus → Building → Floor → Room; devices are assigned to a room.
+- **Real face recognition:** `python -m app.scripts.download_models models`; real tests and the FAR/FRR tool are in `docs/face-recognition.md`. Accuracy is unmeasured and there is no liveness protection.
+- **HTTPS, backups, PostgreSQL, restore:** `docs/production-readiness.md`, `deploy/`.
+- **Biometric retention:** `python -m app.scripts.biometric_retention --inactive-days N [--apply]`.
+- **Run the suite on PostgreSQL:** `TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest` (throw-away database only).

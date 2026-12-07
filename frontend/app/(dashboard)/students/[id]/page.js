@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../../../../lib/api";
+import { placeStudent } from "../../../../lib/registration.mjs";
 import {
   departmentsForStudent,
   mergeLoadedSelects,
@@ -10,7 +11,7 @@ import {
   studentFormFromRecord,
 } from "../../../../lib/editForms.mjs";
 import { useSession } from "../../../../components/Session";
-import { Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
+import { Avatar, Banner, Button, Field, Panel, SelectInput, TextInput } from "../../../../components/ui";
 
 export default function StudentDetailPage() {
   const params = useParams();
@@ -25,9 +26,15 @@ export default function StudentDetailPage() {
   const [replace, setReplace] = useState(false);
   const [consent, setConsent] = useState(false);
   const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [photoVersion, setPhotoVersion] = useState(0);
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [identity, setIdentity] = useState(null);
+  const [classes, setClasses] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [placements, setPlacements] = useState([]);
+  const [place, setPlace] = useState({ school_class_id: "", course_id: "" });
   const loadedStudent = useRef(null);
 
   async function load() {
@@ -58,7 +65,17 @@ export default function StudentDetailPage() {
       .catch((err) => {
         if (!cancelled) setError(err.message);
       });
+    api(`/api/v1/enrollments?student_id=${params.id}&active_only=true`)
+      .then((rows) => { if (!cancelled) setPlacements(rows); })
+      .catch(() => {});
     if (admin) {
+      Promise.all([api("/api/v1/school-classes?page_size=200"), api("/api/v1/courses?page_size=200")])
+        .then(([classPage, coursePage]) => {
+          if (cancelled) return;
+          setClasses((classPage.items || []).filter((item) => item.is_active !== false));
+          setCourses((coursePage.items || []).filter((item) => item.is_active !== false));
+        })
+        .catch(() => {});
       Promise.all([api("/api/v1/departments"), api("/api/v1/programs")])
         .then(([departmentRows, programRows]) => {
           if (cancelled) return;
@@ -89,6 +106,19 @@ export default function StudentDetailPage() {
     }
   }
 
+  async function addPlacement(event) {
+    event.preventDefault();
+    setError("");
+    try {
+      await placeStudent(api, Number(params.id), { classId: place.school_class_id, courseId: place.course_id });
+      setNotice("Student added to the class and enrolled in the course.");
+      setPlace({ school_class_id: "", course_id: "" });
+      setPlacements(await api(`/api/v1/enrollments?student_id=${params.id}&active_only=true`));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function enroll(event) {
     event.preventDefault();
     setError("");
@@ -101,20 +131,30 @@ export default function StudentDetailPage() {
     body.append("consent_acknowledged", consent ? "true" : "false");
     try {
       await api(`/api/v1/students/${params.id}/face/enroll`, { method: "POST", body });
-      setNotice("Face template stored. The photo was not kept.");
+      setNotice("Face enrolled. A small encrypted preview of the photo is kept for this page; it is never used for matching.");
       setConsent(false);
-      setFile(null);
+      chooseFile(null);
+      setPhotoVersion((value) => value + 1);
       await load();
     } catch (err) {
       setError(err.message);
     }
   }
 
+  function chooseFile(next) {
+    setFile(next);
+    setPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return next ? URL.createObjectURL(next) : "";
+    });
+  }
+
   async function removeFace() {
     if (!window.confirm("Delete enrolled templates and revoke attendance-verification consent?")) return;
     try {
       await api(`/api/v1/students/${params.id}/face`, { method: "DELETE" });
-      setNotice("Enrollment deleted.");
+      setNotice("Enrollment and photo preview deleted.");
+      setPhotoVersion((value) => value + 1);
       await load();
     } catch (err) {
       setError(err.message);
@@ -125,13 +165,21 @@ export default function StudentDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold" dir="ltr">{student.first_name} {student.last_name}</h1>
-        <p className="text-sm text-slate-500" dir="ltr">
-          {student.student_number} · {student.department_name || student.class_name || "No department"}
-          {student.program_name ? ` · ${student.program_name}` : ""} · {student.is_active ? "Active" : "Inactive"}
-        </p>
-      </div>
+      <header className="flex flex-wrap items-center gap-5 rounded-3xl bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-700 p-6 text-white shadow-lg">
+        <Avatar studentId={Number(params.id)} name={`${student.first_name} ${student.last_name}`} size={96} version={photoVersion} />
+        <div className="min-w-0">
+          <h1 className="truncate text-3xl font-semibold tracking-tight" dir="ltr">{student.first_name} {student.last_name}</h1>
+          <p className="mt-1 text-sm text-teal-50/90" dir="ltr">
+            {student.student_number} · {student.department_name || student.class_name || "No department"}
+            {student.program_name ? ` · ${student.program_name}` : ""}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium">
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{student.is_active ? "Active" : "Inactive"}</span>
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{face?.enrolled ? "Face enrolled" : "No enrolled face"}</span>
+            <span className="rounded-full bg-white/20 px-2.5 py-1">{student.active_card_uid ? `Card ${student.active_card_uid}` : "No card"}</span>
+          </div>
+        </div>
+      </header>
       {admin && identity && (
         <Panel title="Department and program">
           <form
@@ -262,23 +310,57 @@ export default function StudentDetailPage() {
             </form>
           )}
         </Panel>
+        <Panel title="Class and course">
+          <p className="mb-3 text-sm text-slate-600">
+            {placements.length
+              ? `Enrolled in ${placements.map((row) => `${courses.find((c) => c.id === row.course_id)?.code || `course ${row.course_id}`} (${classes.find((c) => c.id === row.school_class_id)?.code || `class ${row.school_class_id}`})`).join(", ")}`
+              : "Not enrolled in any course yet. A scan is rejected until the student is in a class and a course."}
+          </p>
+          {admin && (
+            <form className="space-y-3" onSubmit={addPlacement}>
+              <Field label="Class">
+                <SelectInput value={place.school_class_id} onChange={(event) => setPlace({ ...place, school_class_id: event.target.value })} required>
+                  <option value="">Select</option>
+                  {classes.map((item) => <option key={item.id} value={item.id}>{item.code}{item.name ? ` · ${item.name}` : ""}</option>)}
+                </SelectInput>
+              </Field>
+              <Field label="Course">
+                <SelectInput value={place.course_id} onChange={(event) => setPlace({ ...place, course_id: event.target.value })} required>
+                  <option value="">Select</option>
+                  {courses.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+                </SelectInput>
+              </Field>
+              <Button type="submit">Add to class and course</Button>
+            </form>
+          )}
+        </Panel>
         <Panel title="Face enrollment">
           <p className="mb-2 text-sm text-slate-600">
             {face?.enrolled ? `${face.active_template_count} enrolled face template(s)` : "No enrolled face"}
             {face?.consent_active ? " · consent recorded" : " · no active consent"}
           </p>
-          <p className="mb-3 text-sm text-slate-500">Purpose is fixed: attendance verification only. The image is checked and discarded.</p>
+          {face?.has_photo && (
+            <div className="mb-3 flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+              <Avatar studentId={Number(params.id)} name={`${student.first_name} ${student.last_name}`} size={80} version={photoVersion} />
+              <p className="text-xs text-slate-600">Saved preview. Only administrators and staff signed in here can see it. It is stored encrypted, is not used for matching, and is deleted with the enrollment.</p>
+            </div>
+          )}
+          <p className="mb-3 text-sm text-slate-500">Purpose is fixed: attendance verification only. The face is turned into an encrypted template; a small encrypted preview is kept for this page.</p>
           {admin && (
             <form className="space-y-3" onSubmit={enroll}>
               <Field label="JPEG or PNG">
-                <input type="file" accept="image/jpeg,image/png" onChange={(event) => setFile(event.target.files?.[0] || null)} />
+                <input type="file" accept="image/jpeg,image/png" onChange={(event) => chooseFile(event.target.files?.[0] || null)} />
               </Field>
+              {preview && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={preview} alt="Selected photo preview" className="h-32 w-32 rounded-xl object-cover ring-1 ring-slate-200" />
+              )}
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                I confirm this enrollment is authorized for attendance verification and can be revoked.
+                I confirm this enrollment is authorized for attendance verification, that a small preview of the photo may be kept on this student page, and that both can be revoked.
               </label>
               <div className="flex gap-2">
-                <Button type="submit">Enroll</Button>
+                <Button type="submit">Save face</Button>
                 {face?.enrolled && <Button type="button" tone="danger" onClick={removeFace}>Delete enrollment</Button>}
               </div>
             </form>
