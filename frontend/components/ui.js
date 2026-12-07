@@ -133,10 +133,11 @@ export function Panel({ title, action, children }) {
 }
 
 // Round avatar. Shows the stored profile photo when there is one, otherwise the initials.
-export function Avatar({ studentId, name, size = 56, showPhoto = true, version = 0 }) {
+export function Avatar({ studentId, name, size = 56, showPhoto = true, version = 0, square = false, className = "", fill = false }) {
   const [failedFor, setFailedFor] = useState(null);
   const failed = failedFor === `${studentId}:${version}`;
-  const style = { width: size, height: size, fontSize: Math.round(size / 2.6) };
+  const style = fill ? { fontSize: "inherit" } : { width: size, height: size, fontSize: Math.round(size / 2.6) };
+  const shape = square ? "rounded-md" : "rounded-full";
   if (showPhoto && studentId && !failed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -144,13 +145,13 @@ export function Avatar({ studentId, name, size = 56, showPhoto = true, version =
         src={`/api/v1/students/${studentId}/face/photo?v=${version}`}
         alt={name ? `Photo of ${name}` : "Student photo"}
         style={style}
-        className="shrink-0 rounded-full object-cover ring-2 ring-white shadow"
+        className={`shrink-0 ${shape} object-cover ring-2 ring-white shadow ${className}`}
         onError={() => setFailedFor(`${studentId}:${version}`)}
       />
     );
   }
   return (
-    <span style={style} className="inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-600 to-emerald-700 font-semibold text-white ring-2 ring-white shadow" aria-hidden="true">
+    <span style={style} className={`inline-flex shrink-0 items-center justify-center ${shape} bg-gradient-to-br from-slate-500 to-slate-700 font-semibold text-white ring-2 ring-white shadow ${className}`} aria-hidden="true">
       {initials(name)}
     </span>
   );

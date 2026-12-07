@@ -313,6 +313,9 @@ async function main() {
     await page.getByText("FACE_VERIFIED").first().waitFor({ timeout: 15000 });
     await page.getByText("Attendance recorded").first().waitFor();
     await shot("simulator-verified");
+    await page.setViewportSize({ width: 390, height: 800 });
+    await shot("simulator-phone");
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByText("Attendance was saved for the student on this card.").waitFor();
     assert((await attendanceTotal()) === 1, "exactly one attendance row expected");
   });
@@ -343,8 +346,8 @@ async function main() {
   await step("Simulator: an unknown UID is rejected", async () => {
     await scanCard("FA11E001");
     await page.getByText("Unknown card").first().waitFor({ timeout: 15000 });
-    await page.getByLabel("Or enter a UID").fill("DE0000FF");
-    await page.getByRole("button", { name: "Scan card" }).click();
+    await page.getByLabel("Search name, student ID or card UID").fill("DE0000FF");
+    await page.getByRole("button", { name: "Scan UID DE0000FF" }).click();
     await page.getByText("STUDENT_NOT_FOUND").first().waitFor({ timeout: 15000 });
   });
   await step("Simulator: scanning the same student again is ALREADY_MARKED", async () => {

@@ -16,6 +16,10 @@ import { HUB_PHASE_TEXT, formatCampusTime, isNetworkFailure, phaseForScanResult 
 import { badgeClass, explainResult, resultNotice } from "../../../../lib/results";
 
 const DISABLED = "Set DEV_RFID_SIMULATION=true in backend/.env and restart the API.";
+function newEventId() {
+  return `sim-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+}
+
 const WAITING = ["RFID_SCANNING", "VERIFICATION_PENDING", "CAMERA_READY", "CAPTURING_IMAGE", "VERIFYING_FACE"];
 
 function courseLabel(course) {
@@ -41,7 +45,6 @@ export default function SimulatePage() {
   const [manual, setManual] = useState({ course_id: "", school_class_id: "", teacher_user_id: "", session_date: "", reason: "Laptop attendance test" });
   const [active, setActive] = useState(null);
   const [deviceId, setDeviceId] = useState("");
-  const [typedUid, setTypedUid] = useState("");
   const [selectedUid, setSelectedUid] = useState("");
   const [draggingUid, setDraggingUid] = useState("");
   const [search, setSearch] = useState("");
@@ -229,7 +232,7 @@ export default function SimulatePage() {
       const response = await api("/api/v1/device/rfid/scans", {
         method: "POST",
         headers: { "X-Simulated-Device": deviceId },
-        body: { device_id: deviceId, card_uid: cardUid, event_id: `sim-${Date.now()}` },
+        body: { device_id: deviceId, card_uid: cardUid, event_id: newEventId() },
       });
       setResult(response);
       setPhase(phaseForScanResult(response));
@@ -309,7 +312,8 @@ export default function SimulatePage() {
   const selectedDevice = catalog.devices.find((device) => device.device_id === deviceId);
   const deviceRoomMismatch = Boolean(active && selectedDevice && selectedDevice.classroom_id !== active.classroom_id);
   const needle = search.trim().toLowerCase();
-  const cards = catalog.cards.filter((card) => !needle || `${card.student_name} ${card.card_uid}`.toLowerCase().includes(needle));
+  const looksLikeUid = /^[0-9a-f]{4,}$/i.test(needle);
+  const cards = catalog.cards.filter((card) => !needle || `${card.student_name} ${card.student_number || ""} ${card.card_uid}`.toLowerCase().includes(needle));
   const photoStudentId = result?.student_id || student?.student_id || null;
   const waiting = busy || cameraIn !== null || result?.result_code === "VERIFICATION_PENDING" || (!result && WAITING.includes(phase)) || ["CAPTURING_IMAGE", "VERIFYING_FACE", "CAMERA_READY"].includes(phase);
   const led = waiting
@@ -327,7 +331,7 @@ export default function SimulatePage() {
   const sessionLive = active?.status === "open";
 
   return (
-    <div className="flex min-h-[640px] flex-col gap-3 lg:h-[calc(100dvh-5.5rem)]">
+    <div className="flex min-h-[640px] flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl bg-gradient-to-r from-teal-900 via-teal-800 to-emerald-700 px-4 py-2 text-white shadow-lg">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold leading-tight tracking-tight">Local testing</h1>
@@ -370,12 +374,12 @@ export default function SimulatePage() {
         <section className="flex min-h-[320px] min-w-0 flex-col rounded-2xl border border-[#e6dfd2] bg-white p-3 shadow-sm lg:min-h-0">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Card wallet</h2>
-            <TextInput className="!w-44 !py-1" placeholder="Search a student" aria-label="Search a student" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <TextInput className="!w-full sm:!w-72 !py-1.5" placeholder="Name, student ID or card UID" aria-label="Search name, student ID or card UID" value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
             <div>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Unregistered cards</p>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
                 {UNKNOWN_CARDS.map((card) => (
                   <RfidCardArt
                     key={card.uid}
@@ -396,7 +400,7 @@ export default function SimulatePage() {
             <div>
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Student cards ({cards.length})</p>
               {cards.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">No active cards yet. Add a student with a card on the Students page.</p>}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
                 {cards.map((card) => (
                   <RfidCardArt
                     key={card.id}
@@ -417,17 +421,12 @@ export default function SimulatePage() {
               </div>
             </div>
           </div>
-          <form
-            className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-2"
-            onSubmit={(event) => { event.preventDefault(); scan(typedUid); }}
-          >
-            <div className="min-w-0 flex-1">
-              <Field label="Or enter a UID">
-                <TextInput className="!py-1" value={typedUid} onChange={(event) => setTypedUid(event.target.value)} placeholder="Type a UID instead" />
-              </Field>
+          {looksLikeUid && cards.length === 0 && !UNKNOWN_CARDS.some((card) => card.uid === needle.toUpperCase()) && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-sm">
+              <span className="text-zinc-600">No card has this UID. Present it anyway?</span>
+              <Button type="button" tone="quiet" disabled={busy || !admin} onClick={() => { const uid = needle.toUpperCase(); setSearch(""); scan(uid); }}>Scan UID {needle.toUpperCase()}</Button>
             </div>
-            <Button type="submit" tone="quiet" disabled={busy || !admin || !typedUid.trim()}>Scan card</Button>
-          </form>
+          )}
         </section>
 
         <section className="flex min-h-0 min-w-0 flex-col gap-3 lg:overflow-y-auto lg:pr-1">
@@ -459,6 +458,32 @@ export default function SimulatePage() {
             </div>
           </div>
 
+          {student && (
+            <div className="flex items-center gap-4 rounded-2xl border border-zinc-300 bg-gradient-to-br from-zinc-50 to-zinc-200 p-3 text-sm shadow-sm" data-testid="scanned-student">
+              <div className="h-28 w-[5.4rem] shrink-0 overflow-hidden rounded-lg border border-zinc-400 bg-zinc-100 text-3xl sm:h-32 sm:w-24">
+                <Avatar studentId={photoStudentId} name={student.student_name} square fill className="!h-full !w-full !rounded-none !shadow-none !ring-0" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Student photo on file</p>
+                <p className="truncate text-lg font-bold uppercase leading-tight text-zinc-900" dir="ltr">{student.student_name}</p>
+                <p className="truncate text-zinc-600" dir="ltr">{student.student_number}</p>
+                <p className="truncate text-zinc-600" dir="ltr">
+                  <CodeName code={student.school_class_code} name={student.school_class_name || "Class"} />
+                  {" · "}
+                  {student.course_name || "Course"}
+                  {" · "}
+                  {student.room_name || student.classroom_name || "Room"}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                  <span className={`rounded-full px-2 py-0.5 font-medium ${student.face_enrolled ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>{student.face_enrolled ? "Face on file" : "No enrolled face"}</span>
+                  <span className={`rounded-full px-2 py-0.5 font-medium ${student.enrolled === true ? "bg-emerald-100 text-emerald-900" : student.enrolled === false ? "bg-rose-100 text-rose-900" : "bg-zinc-200 text-zinc-700"}`}>
+                    {student.enrolled === true ? "Enrolled in the open class and course" : student.enrolled === false ? "Not enrolled in the open class and course" : "Enrollment reported when a lesson is open"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {!result && !student && (
             <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 p-6 text-center text-sm text-slate-500">
               <div>
@@ -474,30 +499,6 @@ export default function SimulatePage() {
               <div>
                 <p className="text-base font-semibold">{attemptNotice.title}</p>
                 <p className="mt-0.5 text-sm">{attemptNotice.text}{cameraIn !== null && <> Camera starts in {cameraIn}…</>}</p>
-              </div>
-            </div>
-          )}
-
-          {student && (
-            <div className="rounded-2xl border border-[#e6dfd2] bg-white p-3 text-sm shadow-sm">
-              <div className="flex items-center gap-3">
-                <Avatar studentId={photoStudentId} name={student.student_name} size={52} />
-                <div className="min-w-0">
-                  <p className="truncate text-base font-semibold text-slate-900" dir="ltr">{student.student_name} <span className="font-normal text-slate-500">· {student.student_number}</span></p>
-                  <p className="truncate text-slate-600" dir="ltr">
-                    <CodeName code={student.school_class_code} name={student.school_class_name || "Class"} />
-                    {" · "}
-                    {student.course_name || "Course"}
-                    {" · "}
-                    {student.room_name || student.classroom_name || "Room"}
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className={`rounded-full px-2 py-0.5 font-medium ${student.face_enrolled ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>{student.face_enrolled ? "Face on file" : "No enrolled face"}</span>
-                    <span className={`rounded-full px-2 py-0.5 font-medium ${student.enrolled === true ? "bg-emerald-100 text-emerald-900" : student.enrolled === false ? "bg-rose-100 text-rose-900" : "bg-slate-100 text-slate-700"}`}>
-                      {student.enrolled === true ? "Enrolled in the open class and course" : student.enrolled === false ? "Not enrolled in the open class and course" : "Enrollment reported when a lesson is open"}
-                    </span>
-                  </div>
-                </div>
               </div>
             </div>
           )}
