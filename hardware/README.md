@@ -283,18 +283,41 @@ What the software side proves without a board: `backend/tests/test_firmware_cont
 
 ## Compiling (not yet done)
 
-The build environment refused to install any Arduino toolchain (arduino-cli and PlatformIO were both blocked), so **none of the three sketches has been compiled**. Run these on a machine with internet access and record the result in the bench checklist:
+No Arduino toolchain could be installed in the build environment (arduino-cli and PlatformIO were both blocked), so **none of the three sketches has been compiled**. Compiling proves only that the code builds for that board and fits in memory. It proves nothing about wiring, serial timing, Wi-Fi, TLS, the camera or the RFID reader: that is physical testing, listed in the bench checklist below.
 
-```bash
-arduino-cli core install arduino:avr esp32:esp32
-arduino-cli lib install MFRC522
-cp hardware/esp32-controller/config.example.h hardware/esp32-controller/config.h   # then edit
-arduino-cli compile --fqbn arduino:avr:uno hardware/arduino-rfid
-arduino-cli compile --fqbn esp32:esp32:esp32 hardware/esp32-controller
-arduino-cli compile --fqbn esp32:esp32:esp32cam hardware/esp32-camera
+Two details that make a naive command fail:
+
+- `arduino-cli` requires the sketch folder name to equal the `.ino` name, and these folders do not (`arduino-rfid/rfid_reader.ino`). The commands below therefore compile **copies in a temporary staging folder**; your repository files are not changed.
+- The ESP32 core is not in the default index; it needs the Espressif URL.
+
+Windows PowerShell, from the repository root (the staging folder is new each run; nothing is deleted or overwritten, and your own `config.h` is never touched, the build uses the example):
+
+```powershell
+$esp = "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
+arduino-cli core update-index --additional-urls $esp
+arduino-cli core install arduino:avr
+arduino-cli core install esp32:esp32 --additional-urls $esp
+arduino-cli lib install "MFRC522"
+
+$stage = Join-Path $env:TEMP ("attendance-sketches-" + (Get-Date -Format yyyyMMdd-HHmmss))
+New-Item -ItemType Directory "$stage\rfid_reader", "$stage\controller", "$stage\camera_node" | Out-Null
+Copy-Item hardware\arduino-rfid\rfid_reader.ino      "$stage\rfid_reader\rfid_reader.ino"
+Copy-Item hardware\esp32-controller\controller.ino   "$stage\controller\controller.ino"
+Copy-Item hardware\esp32-controller\config.example.h "$stage\controller\config.h"
+Copy-Item hardware\esp32-camera\camera_node.ino      "$stage\camera_node\camera_node.ino"
+
+arduino-cli compile --fqbn arduino:avr:uno      "$stage\rfid_reader"
+arduino-cli compile --fqbn esp32:esp32:esp32    "$stage\controller"
+arduino-cli compile --fqbn esp32:esp32:esp32cam "$stage\camera_node"
 ```
 
-Possible compile problems to expect: the controller uses `HardwareSerial`, `HTTPClient` and `WiFi.h` from the ESP32 core; the camera sketch needs the `esp_camera.h` that ships with the ESP32 core; board package versions were never checked.
+| Sketch | Board | FQBN | Library |
+| --- | --- | --- | --- |
+| `arduino-rfid/rfid_reader.ino` | Arduino Uno | `arduino:avr:uno` | `MFRC522` (SPI is built in) |
+| `esp32-controller/controller.ino` | ESP32 Dev Module (WROOM) | `esp32:esp32:esp32` | none beyond the core (`WiFi`, `WiFiClientSecure`, `HTTPClient`) |
+| `esp32-camera/camera_node.ino` | AI Thinker ESP32-CAM | `esp32:esp32:esp32cam` | none beyond the core (`esp_camera.h`) |
+
+Record the ESP32 core version that compiled (`arduino-cli core list`) next to the result. If a compile fails, send the first error line: do not edit pins to make it pass. To flash later, replace `compile` with `upload -p COMx` and use your real `config.h` (copy `config.example.h` to `config.h` beside `controller.ino` in the staging copy and fill it in, or flash from the Arduino IDE).
 
 ## Operational workflow
 

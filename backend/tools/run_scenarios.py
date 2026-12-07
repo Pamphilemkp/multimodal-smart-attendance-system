@@ -459,6 +459,10 @@ def render(outcomes: list[Outcome]) -> str:
     totals = {key: sum(1 for item in outcomes if item.result == key) for key in ("PASS", "FAIL", "NOT TESTED")}
     lines.append("")
     lines.append(f"Summary: {totals['PASS']} PASS, {totals['FAIL']} FAIL, {totals['NOT TESTED']} NOT TESTED")
+    lines.append(
+        f"({len(outcomes)} checks cover the 10 required scenarios: scenario 1 has a second check, 1b, "
+        "which repeats the success through the simulator route. 10 scenarios + 1b = 11 lines.)"
+    )
     return "\n".join(lines)
 
 
