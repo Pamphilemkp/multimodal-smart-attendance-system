@@ -136,3 +136,10 @@ Camera permission denied, no camera, and a disconnected camera are states of thi
 ## Registration in one place
 
 Add student (Students page) can also take the RFID card UID, the class and the course, and does all steps in one save. The student's own page has the same card and class-and-course panels, plus face enrollment (**Save face**, which needs consent). The RFID cards page only lists, edits and deactivates cards. On Academics, new students are added with the "Class and course" form; the separate course-enrollment form now appears only when you edit or transfer an existing enrollment.
+
+## Local testing screen (card wallet and reader)
+
+- **Lessons** start by themselves from the timetable (`AUTO_TIMETABLE_SESSIONS`, default on; the check runs when the page lists sessions, when a teaching board loads, and on every scan, so no background job is needed) and end by themselves when the slot ends. **Stop lesson** (teacher or administrator) closes it; a lesson that was stopped is not restarted by the timetable. **Reopen lesson** works until the slot's end time, after which only a new manual session can be opened. Manual sessions are unchanged.
+- The **Card wallet** holds one card per registered student (photo, name, number, department, UID, face on file) and three unregistered cards (`FA11E001`-`FA11E003`, no photo). **Drag a card onto the reader pad**, or click a card and press **Tap selected card**; touch screens use the click route. The reader mirrors the terminal: a 16x2 display shows the server's `display_message` (16 characters or fewer, the same text the Arduino prints) and three LEDs show waiting, accepted and rejected. The browser display is a simulation: it does not prove the LCD wiring, fonts or LED pins of the physical hardware.
+- **Hide menu** collapses the navigation so the screen fits (remembered in the browser).
+- Recent events were removed from this screen; see **Activity** and **Devices**.

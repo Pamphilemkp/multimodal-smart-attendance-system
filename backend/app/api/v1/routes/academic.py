@@ -340,6 +340,11 @@ def close_session(session_id: int, user: User = Depends(get_current_user), db: S
     return sessions.pack_session(db, sessions.close_session(db, user, session_id))
 
 
+@router.post("/attendance-sessions/{session_id}/reopen", response_model=AttendanceSessionOut)
+def reopen_session(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return sessions.pack_session(db, sessions.reopen_session(db, user, session_id))
+
+
 @router.post("/attendance-sessions/{session_id}/cancel", response_model=AttendanceSessionOut)
 def cancel_session(session_id: int, body: CancelSessionIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return sessions.pack_session(db, sessions.cancel_session(db, user, session_id, body.reason))

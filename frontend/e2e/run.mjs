@@ -82,6 +82,9 @@ async function main() {
   const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const context = await browser.newContext({ permissions: ["camera"] });
   const page = await context.newPage();
+  const shot = async (name) => {
+    if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, `${name}.png`) });
+  };
   const consoleErrors = [];
   page.on("pageerror", (error) => consoleErrors.push(String(error)));
   page.on("dialog", (dialog) => dialog.accept());
@@ -193,6 +196,7 @@ async function main() {
     await photo.waitFor({ timeout: 15000 });
     await page.waitForFunction(() => [...document.images].some((img) => /face\/photo/.test(img.src) && img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
     await page.getByText("Saved preview.").waitFor();
+    await shot("student-page");
     const noPhoto = await context.request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
     assert(noPhoto.status() === 200 && /image\/jpeg/.test(noPhoto.headers()["content-type"]), "photo endpoint should serve a JPEG to a signed-in user");
     const anonymous = await (await browser.newContext()).request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
@@ -274,11 +278,11 @@ async function main() {
   const resultBadge = () => page.locator("section", { hasText: "Result" }).last();
   async function openSimulator() {
     await page.goto(`${BASE}/dev/simulate`);
-    await page.getByRole("heading", { name: "1. Open a manual session" }).waitFor();
+    await page.getByTestId("reader-dropzone").waitFor({ timeout: 20000 });
   }
   async function scanCard(uid) {
-    await page.getByLabel("Registered card").selectOption({ value: uid });
-    await page.getByRole("button", { name: "Scan card" }).click();
+    // Drag the card onto the reader pad, like presenting it at the door.
+    await page.locator(`[data-card-uid="${uid}"]`).dragTo(page.getByTestId("reader-dropzone"));
   }
   async function captureAndVerify() {
     // The camera opens by itself about 3 seconds after the scan and captures after its own 3-2-1 countdown.
@@ -288,12 +292,13 @@ async function main() {
 
   await step("Simulator: open a manual session for DEMO-CE-1A / CMPE111", async () => {
     await openSimulator();
+    await page.getByRole("button", { name: "Lessons…" }).click();
     await page.getByLabel("Class code").selectOption({ label: (await page.getByLabel("Class code").locator("option", { hasText: "DEMO-CE-1A" }).first().innerText()) });
     await page.getByLabel("Course").selectOption({ label: (await page.getByLabel("Course").locator("option", { hasText: "DEMO-CMPE111" }).first().innerText()) });
     await page.getByLabel("Reason").fill("End to end browser test session");
     await page.getByRole("button", { name: "Open manual session" }).click();
     await page.getByText("Manual session opened").waitFor();
-    await page.getByText("Opening the session did not mark the class present.").waitFor();
+    await page.getByText("Students are not marked present.").waitFor();
     assert((await attendanceTotal()) === 0, "opening a session must not mark anyone present");
   });
   await step("Simulator: only simulation devices are offered, and the device is not shown as online", async () => {
@@ -307,6 +312,7 @@ async function main() {
     await captureAndVerify();
     await page.getByText("FACE_VERIFIED").first().waitFor({ timeout: 15000 });
     await page.getByText("Attendance recorded").first().waitFor();
+    await shot("simulator-verified");
     await page.getByText("Attendance was saved for the student on this card.").waitFor();
     assert((await attendanceTotal()) === 1, "exactly one attendance row expected");
   });
@@ -329,19 +335,20 @@ async function main() {
     await scanCard("DE00000C");
     await page.getByText("STUDENT_NOT_ENROLLED").first().waitFor({ timeout: 15000 });
     await page.getByText("Student not enrolled").first().waitFor();
+    await shot("simulator-not-enrolled");
     const after = await apiGet(`/api/v1/enrollments?student_id=${chipo.id}&active_only=false`);
     assert(after.length === 0, `the simulator must not create enrollments, found ${after.length}`);
     assert((await attendanceTotal()) === 1, "attendance must still be 1");
   });
   await step("Simulator: an unknown UID is rejected", async () => {
-    await page.getByLabel("Registered card").selectOption({ label: "Type a UID instead" });
+    await scanCard("FA11E001");
+    await page.getByText("Unknown card").first().waitFor({ timeout: 15000 });
     await page.getByLabel("Or enter a UID").fill("DE0000FF");
     await page.getByRole("button", { name: "Scan card" }).click();
     await page.getByText("STUDENT_NOT_FOUND").first().waitFor({ timeout: 15000 });
   });
   await step("Simulator: scanning the same student again is ALREADY_MARKED", async () => {
-    await page.getByLabel("Registered card").selectOption({ value: "DE000001" });
-    await page.getByRole("button", { name: "Scan card" }).click();
+    await scanCard("DE000001");
     await page.getByText("ALREADY_MARKED").first().waitFor({ timeout: 15000 });
     assert((await attendanceTotal()) === 1, "attendance must still be 1");
   });
@@ -351,12 +358,19 @@ async function main() {
     assert(sim.online === false && sim.link_state === "simulation" && sim.last_seen_at === null, JSON.stringify({ online: sim.online, link: sim.link_state, seen: sim.last_seen_at }));
   });
   await step("Simulator: after the session is ended a scan is SESSION_CLOSED", async () => {
-    await page.getByRole("button", { name: "End session" }).click();
-    await page.getByText("Attendance session closed.").waitFor();
-    await page.getByLabel("Registered card").selectOption({ value: "DE000001" });
-    await page.getByRole("button", { name: "Scan card" }).click();
+    await page.getByRole("button", { name: "Stop lesson" }).click();
+    await page.getByText("Attendance session stopped.").waitFor();
+    await scanCard("DE000001");
     await page.getByText("SESSION_CLOSED").first().waitFor({ timeout: 15000 });
     assert((await attendanceTotal()) === 1, "attendance must still be 1");
+  });
+  await step("Simulator: a stopped lesson can be reopened, then stays open until stopped", async () => {
+    await page.getByRole("button", { name: "Reopen lesson" }).click();
+    await page.getByText("Session reopened.").waitFor();
+    await scanCard("DE000001");
+    await page.getByText("ALREADY_MARKED").first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Stop lesson" }).click();
+    await page.getByText("Attendance session stopped.").waitFor();
   });
   await step("Attendance history lists the one verified record", async () => {
     await page.goto(`${BASE}/attendance`);
@@ -382,14 +396,14 @@ async function main() {
     await deniedPage.getByRole("button", { name: "Sign in" }).click();
     await deniedPage.waitForURL("**/overview");
     await deniedPage.goto(`${BASE}/dev/simulate`);
-    await deniedPage.getByRole("heading", { name: "1. Open a manual session" }).waitFor();
+    await deniedPage.getByTestId("reader-dropzone").waitFor({ timeout: 20000 });
+    await deniedPage.getByRole("button", { name: "Lessons…" }).click();
     await deniedPage.getByLabel("Class code").selectOption({ label: await deniedPage.getByLabel("Class code").locator("option", { hasText: "DEMO-CE-1A" }).first().innerText() });
     await deniedPage.getByLabel("Course").selectOption({ label: await deniedPage.getByLabel("Course").locator("option", { hasText: "DEMO-CMPE111" }).first().innerText() });
     await deniedPage.getByLabel("Reason").fill("Camera denied browser test session");
     await deniedPage.getByRole("button", { name: "Open manual session" }).click();
     await deniedPage.getByText("Manual session opened").waitFor();
-    await deniedPage.getByLabel("Registered card").selectOption({ value: "DE000004" });
-    await deniedPage.getByRole("button", { name: "Scan card" }).click();
+    await deniedPage.locator('[data-card-uid="DE000004"]').dragTo(deniedPage.getByTestId("reader-dropzone"));
     await deniedPage.getByText("Camera permission was denied").waitFor({ timeout: 15000 });
     await denied.close();
     assert((await attendanceTotal()) === 1, "a camera failure must not create attendance");

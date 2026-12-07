@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { describeCameraError } from "../lib/clientErrors.mjs";
 import { Button } from "./ui";
 
-export default function WebcamCapture({ onCapture, onClose, onPhase, autoStart = false }) {
+export default function WebcamCapture({ onCapture, onClose, onPhase, autoStart = false, compact = false }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const onPhaseRef = useRef(onPhase);
@@ -117,12 +117,12 @@ export default function WebcamCapture({ onCapture, onClose, onPhase, autoStart =
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-600">
+      <p className={`text-sm text-slate-600 ${compact ? "hidden" : ""}`}>
         Position your face in the center of the preview. Keep one person in the frame and hold still through the countdown. This takes one fresh JPEG. The server decides the match.
       </p>
       {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{error}</p>}
       <div className="relative overflow-hidden rounded-xl bg-slate-950">
-        <video ref={videoRef} playsInline muted className="aspect-video w-full object-cover" />
+        <video ref={videoRef} playsInline muted className={`w-full object-cover ${compact ? "h-[28vh] min-h-[160px]" : "aspect-video"}`} />
         {countdown && (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-950/40 text-6xl font-semibold text-white">{countdown}</div>
         )}

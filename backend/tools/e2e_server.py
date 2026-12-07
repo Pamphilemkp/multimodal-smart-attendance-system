@@ -48,6 +48,7 @@ def main() -> int:
             "DEVICE_SCAN_RATE_LIMIT_ATTEMPTS": "10000",
             "DEVICE_IMAGE_RATE_LIMIT_ATTEMPTS": "10000",
             "CAMERA_CAPTURE_DELAY_MS": "0",
+            "AUTO_TIMETABLE_SESSIONS": "false",
         }
     )
     os.chdir(BACKEND_ROOT)

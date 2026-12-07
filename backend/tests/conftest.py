@@ -15,6 +15,7 @@ os.environ["COOKIE_SECURE"] = "false"
 os.environ["LOGIN_RATE_LIMIT_ATTEMPTS"] = "1000"
 os.environ["CAMERA_CAPTURE_DELAY_MS"] = "0"
 os.environ["SCHOOL_TIMEZONE"] = "Asia/Nicosia"
+os.environ["AUTO_TIMETABLE_SESSIONS"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient

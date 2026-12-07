@@ -429,6 +429,9 @@ def _record_attendance(db: Session, session: VerificationSession, score: float |
 
 
 def _resolve_open_session(db: Session, device: DeviceNode, scanned_at, zone_name: str):
+    from app.services.sessions import sync_timetable_sessions
+
+    sync_timetable_sessions(db, scanned_at)
     opens = db.scalars(
         select(AttendanceSession).where(
             AttendanceSession.classroom_id == device.classroom_id,
