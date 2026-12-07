@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
+import { placeStudent } from "../../../lib/registration.mjs";
 import { useSession } from "../../../components/Session";
 import { Banner, Button, Empty, Field, Modal, SelectInput, TextInput } from "../../../components/ui";
 
-const EMPTY = { student_number: "", first_name: "", last_name: "", department_id: "", program_id: "", email: "" };
+const EMPTY = { student_number: "", first_name: "", last_name: "", department_id: "", program_id: "", email: "", card_uid: "", school_class_id: "", course_id: "" };
 
 export default function StudentsPage() {
   const user = useSession();
@@ -14,6 +15,8 @@ export default function StudentsPage() {
   const [rows, setRows] = useState(null);
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
@@ -40,10 +43,17 @@ export default function StudentsPage() {
 
   useEffect(() => {
     if (!open || !admin) return undefined;
-    Promise.all([api("/api/v1/departments?is_active=true"), api("/api/v1/programs?is_active=true")])
-      .then(([departmentRows, programRows]) => {
+    Promise.all([
+      api("/api/v1/departments?is_active=true"),
+      api("/api/v1/programs?is_active=true"),
+      api("/api/v1/school-classes?page_size=200"),
+      api("/api/v1/courses?page_size=200"),
+    ])
+      .then(([departmentRows, programRows, classPage, coursePage]) => {
         setDepartments(departmentRows);
         setPrograms(programRows);
+        setClasses((classPage.items || []).filter((item) => item.is_active !== false));
+        setCourses((coursePage.items || []).filter((item) => item.is_active !== false));
       })
       .catch((err) => setError(err.message));
     return undefined;
@@ -53,7 +63,7 @@ export default function StudentsPage() {
     event.preventDefault();
     setError("");
     try {
-      await api("/api/v1/students", {
+      const created = await api("/api/v1/students", {
         method: "POST",
         body: {
           student_number: form.student_number,
@@ -64,10 +74,20 @@ export default function StudentsPage() {
           program_id: form.program_id ? Number(form.program_id) : null,
         },
       });
+      const extras = { classId: form.school_class_id, courseId: form.course_id, cardUid: form.card_uid };
+      let message = "Student created.";
+      let followUpError = "";
+      try {
+        const done = await placeStudent(api, created.id, extras);
+        if (done.length) message = `Student created: ${done.join(", ")}.`;
+      } catch (err) {
+        followUpError = `The student was created, but one step failed: ${err.message} Finish it on the student page.`;
+      }
       setOpen(false);
       setForm(EMPTY);
-      setNotice("Student created.");
       await load();
+      setNotice(message);
+      if (followUpError) setError(followUpError);
     } catch (err) {
       setError(err.message);
     }
@@ -188,7 +208,21 @@ export default function StudentsPage() {
               </SelectInput>
             </Field>
             <Field label="Email"><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field>
-            <p className="text-xs text-slate-500">Department is the student&apos;s home unit. Class codes such as cu111 are assigned later under Academics.</p>
+            <p className="pt-1 text-sm font-semibold text-slate-700">Optional: finish registration now</p>
+            <Field label="RFID card UID"><TextInput value={form.card_uid} onChange={(event) => setForm({ ...form, card_uid: event.target.value })} placeholder="A3:B2-914C" /></Field>
+            <Field label="Class">
+              <SelectInput value={form.school_class_id} onChange={(event) => setForm({ ...form, school_class_id: event.target.value })}>
+                <option value="">No class yet</option>
+                {classes.map((item) => <option key={item.id} value={item.id}>{item.code}{item.name ? ` · ${item.name}` : ""}</option>)}
+              </SelectInput>
+            </Field>
+            <Field label="Course">
+              <SelectInput value={form.course_id} onChange={(event) => setForm({ ...form, course_id: event.target.value })} disabled={!form.school_class_id}>
+                <option value="">No course yet</option>
+                {courses.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+              </SelectInput>
+            </Field>
+            <p className="text-xs text-slate-500">Face enrollment is done on the student page after saving, because it needs consent. Department is the student&apos;s home unit.</p>
             <Button type="submit">Save</Button>
           </form>
         </Modal>

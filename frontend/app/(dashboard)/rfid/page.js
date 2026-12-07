@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { cardForm, rowsForSelect } from "../../../lib/editForms.mjs";
@@ -13,7 +14,6 @@ export default function RfidPage() {
   const [students, setStudents] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState({ student_id: "", card_uid: "", replace: false });
   const [history, setHistory] = useState(null);
   const [editing, setEditing] = useState(null);
 
@@ -37,22 +37,6 @@ export default function RfidPage() {
       })
       .catch((err) => setError(err.message));
   }, []);
-
-  async function assign(event) {
-    event.preventDefault();
-    setError("");
-    try {
-      await api("/api/v1/rfid-cards", {
-        method: "POST",
-        body: { student_id: Number(form.student_id), card_uid: form.card_uid, replace: form.replace },
-      });
-      setNotice("Card saved. Duplicate active UIDs are rejected.");
-      setForm({ student_id: "", card_uid: "", replace: false });
-      await load();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
 
   async function deactivate(id) {
     if (!window.confirm("Deactivate this card? The UID stays on record so it cannot be issued twice until you edit it.")) return;
@@ -85,24 +69,9 @@ export default function RfidPage() {
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
       {admin && (
-        <form onSubmit={assign} className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4">
-          <Field label="Student">
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={form.student_id} onChange={(event) => setForm({ ...form, student_id: event.target.value })} required>
-              <option value="">Select</option>
-              {students.filter((student) => student.is_active).map((student) => (
-                <option key={student.id} value={student.id}>{student.student_number} · {student.first_name} {student.last_name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Card UID">
-            <TextInput value={form.card_uid} onChange={(event) => setForm({ ...form, card_uid: event.target.value })} required />
-          </Field>
-          <label className="flex items-end gap-2 text-sm">
-            <input type="checkbox" checked={form.replace} onChange={(event) => setForm({ ...form, replace: event.target.checked })} />
-            Replace existing card
-          </label>
-          <div className="flex items-end"><Button type="submit">Assign</Button></div>
-        </form>
+        <p className="rounded-xl border border-[#e6dfd2] bg-white px-4 py-3 text-sm text-slate-600">
+          To give a student a card, open <Link href="/students" className="font-medium text-teal-800 underline">Students</Link> and either fill in the card when adding the student or use the RFID card panel on the student&apos;s page. This page lists, edits and deactivates cards.
+        </p>
       )}
       {rows && rows.items.length === 0 && <Empty>No cards assigned yet.</Empty>}
       {rows && rows.items.length > 0 && (

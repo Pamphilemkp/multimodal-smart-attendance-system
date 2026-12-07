@@ -1,1 +1,1 @@
-export { RESULT_HELP, badgeClass, explainResult } from "./results.mjs";
+export { RESULT_HELP, badgeClass, explainResult, resultNotice } from "./results.mjs";

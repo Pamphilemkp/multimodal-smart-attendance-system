@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "../../../../lib/api";
+import { placeStudent } from "../../../../lib/registration.mjs";
 import {
   departmentsForStudent,
   mergeLoadedSelects,
@@ -28,6 +29,10 @@ export default function StudentDetailPage() {
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [identity, setIdentity] = useState(null);
+  const [classes, setClasses] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [placements, setPlacements] = useState([]);
+  const [place, setPlace] = useState({ school_class_id: "", course_id: "" });
   const loadedStudent = useRef(null);
 
   async function load() {
@@ -58,7 +63,17 @@ export default function StudentDetailPage() {
       .catch((err) => {
         if (!cancelled) setError(err.message);
       });
+    api(`/api/v1/enrollments?student_id=${params.id}&active_only=true`)
+      .then((rows) => { if (!cancelled) setPlacements(rows); })
+      .catch(() => {});
     if (admin) {
+      Promise.all([api("/api/v1/school-classes?page_size=200"), api("/api/v1/courses?page_size=200")])
+        .then(([classPage, coursePage]) => {
+          if (cancelled) return;
+          setClasses((classPage.items || []).filter((item) => item.is_active !== false));
+          setCourses((coursePage.items || []).filter((item) => item.is_active !== false));
+        })
+        .catch(() => {});
       Promise.all([api("/api/v1/departments"), api("/api/v1/programs")])
         .then(([departmentRows, programRows]) => {
           if (cancelled) return;
@@ -84,6 +99,19 @@ export default function StudentDetailPage() {
       setNotice("RFID card assigned.");
       setUid("");
       await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function addPlacement(event) {
+    event.preventDefault();
+    setError("");
+    try {
+      await placeStudent(api, Number(params.id), { classId: place.school_class_id, courseId: place.course_id });
+      setNotice("Student added to the class and enrolled in the course.");
+      setPlace({ school_class_id: "", course_id: "" });
+      setPlacements(await api(`/api/v1/enrollments?student_id=${params.id}&active_only=true`));
     } catch (err) {
       setError(err.message);
     }
@@ -262,6 +290,30 @@ export default function StudentDetailPage() {
             </form>
           )}
         </Panel>
+        <Panel title="Class and course">
+          <p className="mb-3 text-sm text-slate-600">
+            {placements.length
+              ? `Enrolled in ${placements.map((row) => `${courses.find((c) => c.id === row.course_id)?.code || `course ${row.course_id}`} (${classes.find((c) => c.id === row.school_class_id)?.code || `class ${row.school_class_id}`})`).join(", ")}`
+              : "Not enrolled in any course yet. A scan is rejected until the student is in a class and a course."}
+          </p>
+          {admin && (
+            <form className="space-y-3" onSubmit={addPlacement}>
+              <Field label="Class">
+                <SelectInput value={place.school_class_id} onChange={(event) => setPlace({ ...place, school_class_id: event.target.value })} required>
+                  <option value="">Select</option>
+                  {classes.map((item) => <option key={item.id} value={item.id}>{item.code}{item.name ? ` · ${item.name}` : ""}</option>)}
+                </SelectInput>
+              </Field>
+              <Field label="Course">
+                <SelectInput value={place.course_id} onChange={(event) => setPlace({ ...place, course_id: event.target.value })} required>
+                  <option value="">Select</option>
+                  {courses.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+                </SelectInput>
+              </Field>
+              <Button type="submit">Add to class and course</Button>
+            </form>
+          )}
+        </Panel>
         <Panel title="Face enrollment">
           <p className="mb-2 text-sm text-slate-600">
             {face?.enrolled ? `${face.active_template_count} enrolled face template(s)` : "No enrolled face"}
@@ -278,7 +330,7 @@ export default function StudentDetailPage() {
                 I confirm this enrollment is authorized for attendance verification and can be revoked.
               </label>
               <div className="flex gap-2">
-                <Button type="submit">Enroll</Button>
+                <Button type="submit">Save face</Button>
                 {face?.enrolled && <Button type="button" tone="danger" onClick={removeFace}>Delete enrollment</Button>}
               </div>
             </form>

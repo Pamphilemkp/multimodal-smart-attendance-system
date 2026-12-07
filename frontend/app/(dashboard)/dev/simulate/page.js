@@ -10,7 +10,7 @@ import { describeRequestError } from "../../../../lib/clientErrors.mjs";
 import { codeNameLabel } from "../../../../lib/codes.mjs";
 import { deviceLinkLabel, isSimulationDevice } from "../../../../lib/devices.mjs";
 import { HUB_PHASE_TEXT, deviceLinkPhase, formatCampusTime, isNetworkFailure, phaseForScanResult } from "../../../../lib/hubPhase.mjs";
-import { badgeClass, explainResult } from "../../../../lib/results";
+import { badgeClass, explainResult, resultNotice } from "../../../../lib/results";
 
 const DISABLED = "Set DEV_RFID_SIMULATION=true in backend/.env and restart the API.";
 
@@ -46,6 +46,7 @@ export default function SimulatePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraIn, setCameraIn] = useState(null);
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState("READY");
   const [events, setEvents] = useState([]);
@@ -189,11 +190,27 @@ export default function SimulatePage() {
     }
   }
 
+  useEffect(() => {
+    if (cameraIn === null) return undefined;
+    const timer = setTimeout(() => {
+      if (cameraIn <= 1) {
+        setCameraIn(null);
+        setCameraOpen(true);
+      } else {
+        setCameraIn(cameraIn - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [cameraIn]);
+
+  const attemptNotice = resultNotice(result);
+
   async function scan(event) {
     event.preventDefault();
     setError("");
     setStudent(null);
     setCameraOpen(false);
+    setCameraIn(null);
     setBusy(true);
     setPhase("RFID_SCANNING");
     const cardUid = form.card_choice || form.card_uid;
@@ -238,7 +255,7 @@ export default function SimulatePage() {
       }
       if (response.result_code === "VERIFICATION_PENDING" && response.session_id) {
         setPhase("VERIFICATION_PENDING");
-        setCameraOpen(true);
+        setCameraIn(3);
       }
       const device = catalog.devices.find((item) => item.device_id === form.device_id);
       if (device) {
@@ -530,13 +547,22 @@ export default function SimulatePage() {
         </section>
       )}
 
+      {attemptNotice && (
+        <div role="status" aria-live="polite">
+          <Banner kind={attemptNotice.kind}>
+            <strong>{attemptNotice.title}.</strong> {attemptNotice.text}
+            {cameraIn !== null && <> Camera starts in {cameraIn}…</>}
+          </Banner>
+        </div>
+      )}
+
       {cameraOpen && result?.result_code === "VERIFICATION_PENDING" && (
         <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4">
           <h2 className="mb-2 font-semibold">3. Laptop camera</h2>
           {student?.face_enrolled === false && (
             <Banner kind="info">This student has no enrolled face. The picture will be checked and will not match. Enroll a face on the student page first if you want a saved attendance row.</Banner>
           )}
-          <WebcamCapture onCapture={verifyBlob} onClose={() => setCameraOpen(false)} onPhase={setPhase} />
+          <WebcamCapture autoStart onCapture={verifyBlob} onClose={() => setCameraOpen(false)} onPhase={setPhase} />
         </section>
       )}
 

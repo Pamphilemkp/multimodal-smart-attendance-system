@@ -730,6 +730,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         ]}
       />
 
+      {enrollment.id ? (
       <form
         className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-4"
         onSubmit={async (event) => {
@@ -762,7 +763,7 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
         }}
       >
         <div className="md:col-span-4">
-          <h2 className="font-semibold">{enrollment.id ? "Edit enrollment" : "Course enrollment"}</h2>
+          <h2 className="font-semibold">Edit enrollment</h2>
           <p className="mt-1 text-xs text-slate-500">The student must already belong to the class. A student has one active enrollment per course. To move a student to another class, edit the enrollment and choose the new class: it is saved as a transfer and the old enrollment stays as history.</p>
         </div>
         <Field label="Course">
@@ -788,6 +789,9 @@ function AssignmentDesk({ data, onChanged, setError, setNotice }) {
           {enrollment.id ? <Button type="button" tone="quiet" onClick={() => setEnrollment({ id: null, course_id: "", school_class_id: "", student_id: "" })}>Cancel</Button> : null}
         </div>
       </form>
+      ) : (
+        <p className="text-xs text-slate-500">New students are added to a class and a course in the form above. Use Edit on an enrollment below to correct it or to transfer the student to another class.</p>
+      )}
       <LinkTable
         rows={data.enrollments}
         empty="No enrollments yet."

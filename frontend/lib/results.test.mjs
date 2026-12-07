@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { explainResult } from "./results.mjs";
+import { explainResult, resultNotice } from "./results.mjs";
 
 test("match and mismatch are plain sentences", () => {
   assert.equal(explainResult("FACE_VERIFIED", "Attendance OK"), "It matches. Attendance was saved for this student.");
@@ -29,4 +29,12 @@ test("the other scan results stay in words", () => {
   assert.match(explainResult("ALREADY_MARKED", "Already marked"), /already marked/i);
   assert.match(explainResult("NO_ACTIVE_SESSION", "No open session"), /No attendance session is open/);
   assert.match(explainResult("CAMERA_ERROR", "Invalid image"), /could not be used/);
+});
+
+test("resultNotice explains why an attempt was rejected", () => {
+  assert.equal(resultNotice({ result_code: "FACE_MISMATCH" }).title, "Face does not match");
+  assert.equal(resultNotice({ result_code: "STUDENT_NOT_ENROLLED" }).title, "Student not enrolled");
+  assert.equal(resultNotice({ result_code: "FACE_VERIFIED", attendance_created: true }).kind, "success");
+  assert.equal(resultNotice({ result_code: "FACE_MISMATCH", display_message: "No enrolled face" }).title, "No enrolled face");
+  assert.equal(resultNotice(null), null);
 });

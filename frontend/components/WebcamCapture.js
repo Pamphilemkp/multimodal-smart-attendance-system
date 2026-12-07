@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { describeCameraError } from "../lib/clientErrors.mjs";
 import { Button } from "./ui";
 
-export default function WebcamCapture({ onCapture, onClose, onPhase }) {
+export default function WebcamCapture({ onCapture, onClose, onPhase, autoStart = false }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const onPhaseRef = useRef(onPhase);
@@ -12,6 +12,7 @@ export default function WebcamCapture({ onCapture, onClose, onPhase }) {
   const [ready, setReady] = useState(false);
   const [countdown, setCountdown] = useState(null);
   const [busy, setBusy] = useState(false);
+  const autoStartedRef = useRef(false);
 
   function stop() {
     const stream = streamRef.current;
@@ -62,6 +63,15 @@ export default function WebcamCapture({ onCapture, onClose, onPhase }) {
       stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!autoStart || !ready || autoStartedRef.current) return undefined;
+    autoStartedRef.current = true;
+    // Deferred so the state updates inside capture() do not run synchronously in the effect.
+    const timer = setTimeout(() => capture(), 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, ready]);
 
   async function capture() {
     setError("");
@@ -119,7 +129,7 @@ export default function WebcamCapture({ onCapture, onClose, onPhase }) {
       </div>
       <div className="flex gap-2">
         <Button type="button" onClick={capture} disabled={!ready || busy}>
-          {busy ? "Capturing…" : "Capture and verify"}
+          {busy ? "Capturing…" : autoStart ? "Try again" : "Capture and verify"}
         </Button>
         <Button
           type="button"

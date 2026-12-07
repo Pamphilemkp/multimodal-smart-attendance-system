@@ -164,6 +164,28 @@ async function main() {
     await page.getByText("ABCD1234").first().waitFor();
     await page.getByText("DE000001").first().waitFor();
   });
+  await step("Students: one form registers a student with a card, a class and a course", async () => {
+    await page.goto(`${BASE}/students`);
+    await page.getByRole("button", { name: "Add student" }).click();
+    await page.getByLabel("Student number").fill("DEMO-E2E-2");
+    await page.getByLabel("First name").fill("Grace");
+    await page.getByLabel("Last name").fill("Onestep");
+    await page.getByLabel("Department").selectOption({ index: 1 });
+    await page.getByLabel("RFID card UID").fill("E2E0AB11");
+    const classSelect = page.locator("label", { hasText: "No class yet" }).locator("select");
+    const courseSelect = page.locator("label", { hasText: "No course yet" }).locator("select");
+    await classSelect.selectOption({ label: await classSelect.locator("option", { hasText: "DEMO-CE-1A" }).first().innerText() });
+    await courseSelect.selectOption({ label: await courseSelect.locator("option", { hasText: "DEMO-CMPE111" }).first().innerText() });
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByText(/Student created/).waitFor({ timeout: 15000 }).catch(async () => { throw new Error(`no success notice; page says: ${(await page.locator("main").innerText()).slice(0, 400)}`); });
+    await page.getByText(/added to class, enrolled in course, card assigned/).waitFor({ timeout: 15000 }).catch(async () => { throw new Error(`page says: ${(await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 700)}`); });
+    const grace = (await apiGet("/api/v1/students?q=DEMO-E2E-2&page_size=5")).items[0];
+    const placed = await apiGet(`/api/v1/enrollments?student_id=${grace.id}&active_only=true`);
+    assert(placed.length === 1, `one active enrollment expected, found ${placed.length}`);
+    await page.goto(`${BASE}/rfid`);
+    await page.getByText("E2E0AB11").first().waitFor();
+    assert((await page.getByRole("button", { name: "Assign", exact: true }).count()) === 0, "the RFID page must not carry a second assign form");
+  });
   await step("Academic structure, classes, devices and reports pages load demo data", async () => {
     await page.goto(`${BASE}/academics`);
     await page.getByText("DEMO Faculty of Engineering").first().waitFor();
@@ -247,10 +269,8 @@ async function main() {
     await page.getByRole("button", { name: "Scan card" }).click();
   }
   async function captureAndVerify() {
-    await page.getByRole("heading", { name: "3. Laptop camera" }).waitFor({ timeout: 15000 });
-    await page.getByRole("button", { name: "Capture and verify" }).waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /Capture and verify/.test(b.textContent) && !b.disabled), null, { timeout: 15000 });
-    await page.getByRole("button", { name: "Capture and verify" }).click();
+    // The camera opens by itself about 3 seconds after the scan and captures after its own 3-2-1 countdown.
+    await page.getByRole("heading", { name: "3. Laptop camera" }).waitFor({ timeout: 20000 });
   }
   const attendanceTotal = async () => (await apiGet("/api/v1/attendance?page_size=100")).total;
 
@@ -274,6 +294,7 @@ async function main() {
     await scanCard("DE000001");
     await captureAndVerify();
     await page.getByText("FACE_VERIFIED").first().waitFor({ timeout: 15000 });
+    await page.getByText("Attendance recorded").first().waitFor();
     await page.getByText("Attendance was saved for the student on this card.").waitFor();
     assert((await attendanceTotal()) === 1, "exactly one attendance row expected");
   });
@@ -281,6 +302,7 @@ async function main() {
     await scanCard("DE000002");
     await captureAndVerify();
     await page.getByText("FACE_MISMATCH").first().waitFor({ timeout: 15000 });
+    await page.getByText("Face does not match").first().waitFor();
     await page.getByText("No attendance record was saved.").first().waitFor();
     assert((await attendanceTotal()) === 1, "attendance must still be 1");
   });
@@ -294,6 +316,7 @@ async function main() {
     const chipo = (await apiGet("/api/v1/students?q=DEMO-2612&page_size=5")).items[0];
     await scanCard("DE00000C");
     await page.getByText("STUDENT_NOT_ENROLLED").first().waitFor({ timeout: 15000 });
+    await page.getByText("Student not enrolled").first().waitFor();
     const after = await apiGet(`/api/v1/enrollments?student_id=${chipo.id}&active_only=false`);
     assert(after.length === 0, `the simulator must not create enrollments, found ${after.length}`);
     assert((await attendanceTotal()) === 1, "attendance must still be 1");

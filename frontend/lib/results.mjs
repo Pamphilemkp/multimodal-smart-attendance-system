@@ -38,3 +38,34 @@ export function badgeClass(code) {
   if (code === "ALREADY_MARKED") return "bg-slate-200 text-slate-800";
   return "bg-rose-100 text-rose-900";
 }
+
+// A short, plain notification for the result of one attempt: why it was accepted or rejected.
+export function resultNotice(result) {
+  if (!result || !result.result_code) return null;
+  const code = result.result_code;
+  const message = String(result.display_message || "");
+  if (code === "FACE_VERIFIED" && result.attendance_created) {
+    return { kind: "success", title: "Attendance recorded", text: "The face matches the enrolled student and attendance was saved." };
+  }
+  if (code === "VERIFICATION_PENDING") {
+    return { kind: "info", title: "Card accepted", text: "The student is enrolled. The camera opens in a moment to check the face." };
+  }
+  const titles = {
+    STUDENT_NOT_ENROLLED: ["Student not enrolled", "This student is not enrolled in the open class and course, so the face was not checked."],
+    STUDENT_NOT_FOUND: ["Unknown card", "This card is not registered to an active student."],
+    FACE_MISMATCH: ["Face does not match", "The face in the picture does not match the enrolled face for this card."],
+    NO_FACE_TEMPLATE: ["No enrolled face", "This student has no enrolled face to compare with."],
+    NO_FACE_DETECTED: ["No face detected", "No usable face was found in the picture."],
+    MULTIPLE_FACES_DETECTED: ["More than one face", "Only one person may be in the frame."],
+    ALREADY_MARKED: ["Already marked", "This student is already marked present for this session."],
+    SESSION_CLOSED: ["Session closed", "The attendance session is closed."],
+    NO_ACTIVE_SESSION: ["No open session", "No attendance session is open in this room."],
+    SESSION_EXPIRED: ["Verification expired", "The verification window ran out."],
+  };
+  const entry = titles[code] || ["Not accepted", explainResult(code, message)];
+  const kind = code === "ALREADY_MARKED" ? "info" : "error";
+  if (code === "FACE_MISMATCH" && /no enrolled face|no face template/i.test(message)) {
+    return { kind: "error", title: titles.NO_FACE_TEMPLATE[0], text: titles.NO_FACE_TEMPLATE[1] };
+  }
+  return { kind, title: entry[0], text: `${entry[1]} Attendance was not saved.` };
+}
