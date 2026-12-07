@@ -212,6 +212,13 @@ export default function SimulatePage() {
     return () => clearTimeout(timer);
   }, [cameraIn]);
 
+  useEffect(() => {
+    if (!cameraOpen) return undefined;
+    const onKey = (event) => { if (event.key === "Escape") setCameraOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cameraOpen]);
+
   const attemptNotice = resultNotice(result);
 
   async function scan(uid) {
@@ -503,16 +510,6 @@ export default function SimulatePage() {
             </div>
           )}
 
-          {cameraOpen && result?.result_code === "VERIFICATION_PENDING" && (
-            <section className="rounded-2xl border border-[#e6dfd2] bg-white p-3 shadow-sm">
-              <h2 className="mb-2 text-sm font-semibold">3. Laptop camera</h2>
-              {student?.face_enrolled === false && (
-                <Banner kind="info">This student has no enrolled face. The picture will be checked and will not match.</Banner>
-              )}
-              <WebcamCapture compact autoStart onCapture={verifyBlob} onClose={() => setCameraOpen(false)} onPhase={setPhase} />
-            </section>
-          )}
-
           {result && (
             <section className="space-y-2 rounded-2xl border border-[#e6dfd2] bg-white p-3 text-sm shadow-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -541,6 +538,26 @@ export default function SimulatePage() {
           )}
         </section>
       </div>
+
+      {cameraOpen && result?.result_code === "VERIFICATION_PENDING" && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Face check">
+          <div className="max-h-[100dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl sm:p-5">
+            <div className="mb-3 flex items-center gap-3">
+              <div className="h-14 w-12 shrink-0 overflow-hidden rounded-md border border-zinc-300 text-xl">
+                <Avatar studentId={photoStudentId} name={student?.student_name} square fill className="!h-full !w-full !rounded-none !shadow-none !ring-0" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold">3. Laptop camera</h2>
+                <p className="truncate text-sm text-slate-600" dir="ltr">{student?.student_name} {student?.student_number ? `· ${student.student_number}` : ""}</p>
+              </div>
+            </div>
+            {student?.face_enrolled === false && (
+              <div className="mb-2"><Banner kind="info">This student has no enrolled face. The picture will be checked and will not match.</Banner></div>
+            )}
+            <WebcamCapture compact autoStart onCapture={verifyBlob} onClose={() => setCameraOpen(false)} onPhase={setPhase} />
+          </div>
+        </div>
+      )}
 
       {sessionsOpen && (
         <Modal title="Lessons" onClose={() => setSessionsOpen(false)}>

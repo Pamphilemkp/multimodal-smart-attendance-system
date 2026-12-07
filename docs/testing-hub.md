@@ -144,3 +144,5 @@ Add student (Students page) can also take the RFID card UID, the class and the c
 - The side navigation is a drawer opened and closed with the hamburger button in the top bar (closed by default, so the page uses the full width, on phones too).
 - One search box filters the wallet by name, student ID or card UID; a UID that matches no card offers **Scan UID ...**. The photo of the scanned student appears directly under the reader.
 - Recent events were removed from this screen; see **Activity** and **Devices**.
+
+- The face camera opens as a **popup over the page** (Escape or Close camera dismisses it) only after the server accepted the card for an active, enrolled student (`VERIFICATION_PENDING`). It shows a large 3-2-1 countdown, then "Checking your face…", then closes on the result.

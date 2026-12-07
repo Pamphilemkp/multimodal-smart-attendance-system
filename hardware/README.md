@@ -4,6 +4,8 @@ This folder is for the electronics team. The server already identifies the stude
 
 Nothing in this folder has been run on a board and none of the three sketches has been compiled (no Arduino toolchain was available). The backend side of every call is covered by automated tests. Do not treat pin numbers that this file marks as proposed as confirmed wiring.
 
+**Start here for a first bench session: [CONNECT_PHYSICAL.md](CONNECT_PHYSICAL.md)** (step by step, with a gate after every phase).
+
 This is not an official Cyprus International University system.
 
 ## Architecture

@@ -122,9 +122,18 @@ export default function WebcamCapture({ onCapture, onClose, onPhase, autoStart =
       </p>
       {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{error}</p>}
       <div className="relative overflow-hidden rounded-xl bg-slate-950">
-        <video ref={videoRef} playsInline muted className={`w-full object-cover ${compact ? "h-[28vh] min-h-[160px]" : "aspect-video"}`} />
+        <video ref={videoRef} playsInline muted className={`w-full object-cover ${compact ? "h-[42vh] min-h-[200px] sm:h-[48vh]" : "aspect-video"}`} />
+        {!ready && !error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70 text-sm font-medium text-white">Starting the camera…</div>
+        )}
         {countdown && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/40 text-6xl font-semibold text-white">{countdown}</div>
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/45 text-white" aria-live="assertive">
+            <span key={countdown} className="countdown-pop text-[clamp(5rem,26vw,11rem)] font-bold leading-none drop-shadow-lg">{countdown}</span>
+            <span className="mt-2 text-sm font-medium tracking-wide">Hold still and look at the camera</span>
+          </div>
+        )}
+        {busy && !countdown && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-base font-semibold text-white">Checking your face…</div>
         )}
       </div>
       <div className="flex gap-2">

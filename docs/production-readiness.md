@@ -61,3 +61,8 @@ SQLite in WAL mode with a 15 s busy timeout handled 12 parallel scan retries plu
 | No security review or penetration test | internal review only |
 | No monitoring, alerting, or tested off-host backup | failures would go unnoticed |
 | Consent wording, retention period, data-protection approval | policy decisions the school must make |
+
+
+## Go-live check
+
+`python -m app.scripts.preflight` (read-only) reports PASS/WARN/FAIL for production flags, CORS, migrations, models, integrity indexes, demo-flag, enrolled faces and terminal heartbeats. It checks the server only. Physical bring-up is in `hardware/CONNECT_PHYSICAL.md`.

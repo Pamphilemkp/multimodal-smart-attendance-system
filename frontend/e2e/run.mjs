@@ -286,7 +286,8 @@ async function main() {
   }
   async function captureAndVerify() {
     // The camera opens by itself about 3 seconds after the scan and captures after its own 3-2-1 countdown.
-    await page.getByRole("heading", { name: "3. Laptop camera" }).waitFor({ timeout: 20000 });
+    await page.getByRole("dialog", { name: "Face check" }).waitFor({ timeout: 20000 });
+    await shot("camera-popup");
   }
   const attendanceTotal = async () => (await apiGet("/api/v1/attendance?page_size=100")).total;
 
