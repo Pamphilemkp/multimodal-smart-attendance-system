@@ -23,10 +23,20 @@
   The same event_id is repeated until the controller answers:
     ACK <event_id>
   A new card presentation, after the previous card has left, gets a new id.
+
+  Optional 20x4 I2C LCD (added for the HD44780 + I2C backpack variant). NOT COMPILED, NOT RUN.
+    SDA  A4        SCL  A5        VCC  5V        GND  GND
+  The controller may send display lines back on the same serial link:
+    LCD <row 0-3> <text up to 20 characters>
+  Unknown lines are ignored, so this sketch still works with no LCD fitted.
+  Backpack address is 0x27 on most boards and 0x3F on some. Check with an I2C scanner;
+  do not guess. Library: "LiquidCrystal I2C" (Frank de Brabander) from the Library Manager.
 */
 
 #include <SPI.h>
 #include <MFRC522.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
 
 const uint8_t kSsPin = 10;
 const uint8_t kRstPin = 9;
@@ -34,6 +44,9 @@ const unsigned long kResendMs = 500;
 const unsigned long kAbsentMs = 150;
 
 MFRC522 reader(kSsPin, kRstPin);
+
+const uint8_t kLcdAddress = 0x27;  // 0x3F on some backpacks: scan, do not guess
+LiquidCrystal_I2C lcd(kLcdAddress, 20, 4);
 
 char heldUid[32];
 char eventId[24];
@@ -49,6 +62,12 @@ void setup() {
   bootSalt = analogRead(A0);
   SPI.begin();
   reader.PCD_Init();
+  lcd.init();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print(F("CIU ATTENDANCE"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("Present your card"));
   heldUid[0] = '\0';
   eventId[0] = '\0';
 }
@@ -127,7 +146,7 @@ void readAck() {
   if (!Serial.available()) {
     return;
   }
-  char line[48];
+  char line[48];  // long enough for "LCD 3 " + 20 characters
   size_t used = 0;
   while (Serial.available() && used + 1 < sizeof(line)) {
     char ch = Serial.read();
@@ -137,6 +156,10 @@ void readAck() {
     line[used++] = ch;
   }
   line[used] = '\0';
+  if (strncmp(line, "LCD ", 4) == 0) {
+    showLcdLine(line + 4);
+    return;
+  }
   if (strncmp(line, "ACK ", 4) != 0) {
     return;
   }
@@ -155,4 +178,23 @@ void formatUid(const MFRC522::Uid &uid, char *out, size_t outLen) {
     used += 2;
   }
   out[used] = '\0';
+}
+
+// "LCD <row> <text>" -> write the text on that row, padded to 20 characters so old text is erased.
+void showLcdLine(const char *args) {
+  if (args[0] < '0' || args[0] > '3' || args[1] != ' ') {
+    return;
+  }
+  uint8_t row = args[0] - '0';
+  const char *text = args + 2;
+  lcd.setCursor(0, row);
+  uint8_t shown = 0;
+  while (*text && shown < 20) {
+    lcd.write(*text++);
+    shown++;
+  }
+  while (shown < 20) {
+    lcd.write(' ');
+    shown++;
+  }
 }

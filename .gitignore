@@ -72,3 +72,4 @@ hardware/**/secrets.json
 .DS_Store
 Thumbs.db
 desktop.ini
+hardware/**/camera_pins.h

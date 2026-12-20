@@ -1,6 +1,10 @@
 /*
   ESP32-WROOM controller.
 
+  Two builds. Default: separate ESP32-CAM over UART (SNAP / JPEG / END). With  #define USE_ONBOARD_CAMERA
+  (put it in config.h) the camera is on this board, e.g. an ESP32-S3-CAM with an OV3660: then
+  camera_pins.h (copied from camera_pins.example.h, YOUR board's pins) replaces the UART camera link.
+
   Role: take the Arduino's card line, send it to the backend, fetch one fresh frame from the
   ESP32-CAM, upload that frame, and show what the BACKEND decided. This board never decides
   attendance. Green lamp and success beep happen only for FACE_VERIFIED with attendance_created true.
@@ -15,6 +19,7 @@
   --- Link to the Arduino reader (UART2), 115200 8N1 -------------------------------------------
     in :  SCAN <event_id> <UID>
     out:  ACK <event_id>          (the line is accepted; the controller now owns the retries)
+    out:  LCD <row 0-3> <text>    (what to show on the 20x4 LCD fitted to the Arduino)
 
   --- Link to the ESP32-CAM (UART1), CAMERA_BAUD 8N1 -------------------------------------------
     out:  SNAP\n
@@ -87,7 +92,9 @@ const int kImageAttempts = 3;
 const unsigned long kHeartbeatMs = 30000;
 
 HardwareSerial ReaderSerial(2);
+#ifndef USE_ONBOARD_CAMERA
 HardwareSerial CameraSerial(1);
+#endif
 
 char activeEventId[40];
 char activeUid[32];
@@ -101,7 +108,13 @@ void setup() {
   }
   secureClient.setTimeout(kHttpTimeoutMs / 1000);
   ReaderSerial.begin(115200, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
+#ifdef USE_ONBOARD_CAMERA
+  if (!initOnboardCamera()) {
+    Serial.println("Camera init failed: check camera_pins.h against your board's documentation");
+  }
+#else
   CameraSerial.begin(CAMERA_BAUD, SERIAL_8N1, kCameraRxPin, kCameraTxPin);
+#endif
   pinMode(kGreenLedPin, OUTPUT);
   pinMode(kRedLedPin, OUTPUT);
   pinMode(kBuzzerPin, OUTPUT);
@@ -247,6 +260,70 @@ void runVerification(const String &sessionId) {
 // ESP32-CAM link
 // ---------------------------------------------------------------------------------------------
 
+#ifdef USE_ONBOARD_CAMERA
+// ESP32-S3-CAM (OV3660): the camera is on this board, so there is no SNAP / JPEG / END link.
+// Pin numbers differ between S3-CAM boards. They come from YOUR board's documentation, in
+// camera_pins.h next to this file (see camera_pins.example.h). They are not guessed here.
+#include "esp_camera.h"
+#if __has_include("camera_pins.h")
+#include "camera_pins.h"
+#else
+#error "USE_ONBOARD_CAMERA needs camera_pins.h. Copy camera_pins.example.h and fill in YOUR board's pins."
+#endif
+
+bool initOnboardCamera() {
+  camera_config_t config = {};
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = CAM_PIN_D0;
+  config.pin_d1 = CAM_PIN_D1;
+  config.pin_d2 = CAM_PIN_D2;
+  config.pin_d3 = CAM_PIN_D3;
+  config.pin_d4 = CAM_PIN_D4;
+  config.pin_d5 = CAM_PIN_D5;
+  config.pin_d6 = CAM_PIN_D6;
+  config.pin_d7 = CAM_PIN_D7;
+  config.pin_xclk = CAM_PIN_XCLK;
+  config.pin_pclk = CAM_PIN_PCLK;
+  config.pin_vsync = CAM_PIN_VSYNC;
+  config.pin_href = CAM_PIN_HREF;
+  config.pin_sccb_sda = CAM_PIN_SIOD;
+  config.pin_sccb_scl = CAM_PIN_SIOC;
+  config.pin_pwdn = CAM_PIN_PWDN;
+  config.pin_reset = CAM_PIN_RESET;
+  config.xclk_freq_hz = 20000000;
+  config.frame_size = FRAMESIZE_VGA;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.grab_mode = CAMERA_GRAB_LATEST;
+  config.fb_location = CAMERA_FB_IN_PSRAM;
+  config.jpeg_quality = 12;
+  config.fb_count = 2;
+  return esp_camera_init(&config) == ESP_OK;
+}
+
+bool captureFrame(uint8_t **out, size_t *outLen) {
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (fb == nullptr) {
+    return false;
+  }
+  bool whole = fb->format == PIXFORMAT_JPEG && fb->len > 4 && fb->len <= kMaxJpegBytes && fb->buf[0] == 0xFF &&
+               fb->buf[1] == 0xD8 && fb->buf[fb->len - 2] == 0xFF && fb->buf[fb->len - 1] == 0xD9;
+  if (!whole) {
+    esp_camera_fb_return(fb);
+    return false;
+  }
+  uint8_t *buffer = (uint8_t *)malloc(fb->len);
+  if (buffer == nullptr) {
+    esp_camera_fb_return(fb);
+    return false;
+  }
+  memcpy(buffer, fb->buf, fb->len);
+  *outLen = fb->len;
+  esp_camera_fb_return(fb);  // the camera buffer is returned at once; the copy lives only until upload
+  *out = buffer;
+  return true;
+}
+#else
 bool readCameraLine(String &line, unsigned long timeoutMs) {
   unsigned long started = millis();
   line = "";
@@ -319,6 +396,8 @@ bool captureFrame(uint8_t **out, size_t *outLen) {
   *outLen = got;
   return true;
 }
+
+#endif  // USE_ONBOARD_CAMERA
 
 // ---------------------------------------------------------------------------------------------
 // HTTP
@@ -448,12 +527,16 @@ void lamps(bool green, bool red) {
 }
 
 void showLine(const char *text) {
-  // The character LCD model and its controller are unconfirmed, so no LCD driver is included.
-  // Serial is a bench trace. Print only on change so the idle loop does not flood the monitor.
+  // The 20x4 LCD hangs on the Arduino (I2C). This board only sends it a line over the existing link:
+  //   LCD 2 <text up to 20 characters>      (row 2 = the status row)
+  // Serial is also a bench trace. Send/print only on change so the idle loop does not flood the link.
   static String last;
   String now = text == nullptr ? "" : String(text);
   if (now != last) {
     Serial.println(now);
+    String shown = now.substring(0, 20);
+    ReaderSerial.print("LCD 2 ");
+    ReaderSerial.println(shown);
     last = now;
   }
 }
