@@ -73,11 +73,32 @@ static WiFiClient plainClient;
 static bool clockSet = false;
 
 // ---- Wiring: TO BE CONFIRMED on the bench. These are the values this sketch assumes. ----
-const int kGreenLedPin = 25;
-const int kRedLedPin = 26;
-const int kBuzzerPin = 27;
-const int kReaderRxPin = 16;   // Arduino TX -> here (needs a 5 V -> 3.3 V divider or level shifter)
-const int kReaderTxPin = 17;   // here -> Arduino RX
+// Each pin can be overridden in config.h (see the ESP32-S3-CAM block in config.example.h).
+// A lamp or buzzer pin of -1 means "not fitted": nothing is driven.
+#ifndef GREEN_LED_PIN
+#define GREEN_LED_PIN 25
+#endif
+#ifndef RED_LED_PIN
+#define RED_LED_PIN 26
+#endif
+#ifndef BUZZER_PIN
+#define BUZZER_PIN 27
+#endif
+#ifndef READER_RX_PIN
+#define READER_RX_PIN 16   // Arduino TX -> here (needs the 1k/2k divider or a level shifter)
+#endif
+#ifndef READER_TX_PIN
+#define READER_TX_PIN 17   // here -> Arduino RX
+#endif
+// 1 = active buzzer (makes its own tone when powered: driven on/off). 0 = passive buzzer (driven with tone()).
+#ifndef BUZZER_ACTIVE
+#define BUZZER_ACTIVE 0
+#endif
+const int kGreenLedPin = GREEN_LED_PIN;
+const int kRedLedPin = RED_LED_PIN;
+const int kBuzzerPin = BUZZER_PIN;
+const int kReaderRxPin = READER_RX_PIN;
+const int kReaderTxPin = READER_TX_PIN;
 const int kCameraRxPin = 32;   // ESP32-CAM U0T -> here          (proposal, TO BE CONFIRMED)
 const int kCameraTxPin = 33;   // here -> ESP32-CAM U0R          (proposal, TO BE CONFIRMED)
 
@@ -115,9 +136,9 @@ void setup() {
 #else
   CameraSerial.begin(CAMERA_BAUD, SERIAL_8N1, kCameraRxPin, kCameraTxPin);
 #endif
-  pinMode(kGreenLedPin, OUTPUT);
-  pinMode(kRedLedPin, OUTPUT);
-  pinMode(kBuzzerPin, OUTPUT);
+  if (kGreenLedPin >= 0) pinMode(kGreenLedPin, OUTPUT);
+  if (kRedLedPin >= 0) pinMode(kRedLedPin, OUTPUT);
+  if (kBuzzerPin >= 0) pinMode(kBuzzerPin, OUTPUT);
   lamps(false, false);
   showLine("Starting");
   WiFi.mode(WIFI_STA);
@@ -294,11 +315,24 @@ bool initOnboardCamera() {
   config.xclk_freq_hz = 20000000;
   config.frame_size = FRAMESIZE_VGA;
   config.pixel_format = PIXFORMAT_JPEG;
-  config.grab_mode = CAMERA_GRAB_LATEST;
-  config.fb_location = CAMERA_FB_IN_PSRAM;
   config.jpeg_quality = 12;
-  config.fb_count = 2;
-  return esp_camera_init(&config) == ESP_OK;
+  if (psramFound()) {
+    config.grab_mode = CAMERA_GRAB_LATEST;
+    config.fb_location = CAMERA_FB_IN_PSRAM;
+    config.fb_count = 2;
+  } else {
+    // No PSRAM seen: either the module has none or Tools > PSRAM is wrong. A single VGA JPEG still fits in RAM.
+    Serial.println("PSRAM not found: check Tools > PSRAM for your module. Using RAM for the camera buffer");
+    config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+    config.fb_location = CAMERA_FB_IN_DRAM;
+    config.fb_count = 1;
+  }
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("esp_camera_init failed, error 0x%x\n", (unsigned)err);
+    return false;
+  }
+  return true;
 }
 
 bool captureFrame(uint8_t **out, size_t *outLen) {
@@ -521,9 +555,23 @@ void finishAttempt(const String &code, bool created) {
   eventInFlight = false;
 }
 
+// One sound. Active buzzer: on for the duration (the pitch is fixed by the buzzer). Passive: tone().
+void beep(unsigned int frequency, unsigned long durationMs) {
+  if (kBuzzerPin < 0) {
+    return;
+  }
+#if BUZZER_ACTIVE
+  digitalWrite(kBuzzerPin, HIGH);
+  delay(durationMs);
+  digitalWrite(kBuzzerPin, LOW);
+#else
+  tone(kBuzzerPin, frequency, durationMs);
+#endif
+}
+
 void lamps(bool green, bool red) {
-  digitalWrite(kGreenLedPin, green ? HIGH : LOW);
-  digitalWrite(kRedLedPin, red ? HIGH : LOW);
+  if (kGreenLedPin >= 0) digitalWrite(kGreenLedPin, green ? HIGH : LOW);
+  if (kRedLedPin >= 0) digitalWrite(kRedLedPin, red ? HIGH : LOW);
 }
 
 void showLine(const char *text) {
@@ -543,37 +591,37 @@ void showLine(const char *text) {
 
 void success() {
   lamps(true, false);
-  tone(kBuzzerPin, 1800, 120);
+  beep(1800, 120);
   delay(1500);
   lamps(false, false);
 }
 
 void failure() {
   lamps(false, true);
-  tone(kBuzzerPin, 220, 300);
+  beep(220, 300);
   delay(1500);
   lamps(false, false);
 }
 
 void neutral() {
   lamps(false, false);
-  tone(kBuzzerPin, 900, 60);
+  beep(900, 60);
 }
 
 void waiting() {
   lamps(false, false);
-  tone(kBuzzerPin, 1200, 40);
+  beep(1200, 40);
 }
 
 void networkError() {
   lamps(false, false);
   for (int i = 0; i < 3; i++) {
-    digitalWrite(kRedLedPin, HIGH);
+    if (kRedLedPin >= 0) digitalWrite(kRedLedPin, HIGH);
     delay(120);
-    digitalWrite(kRedLedPin, LOW);
+    if (kRedLedPin >= 0) digitalWrite(kRedLedPin, LOW);
     delay(120);
   }
-  tone(kBuzzerPin, 220, 300);
+  beep(220, 300);
 }
 
 String jsonString(const String &payload, const char *key) {

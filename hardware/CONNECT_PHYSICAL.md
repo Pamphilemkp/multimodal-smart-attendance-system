@@ -199,14 +199,6 @@ Required: **no FAIL**, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, `DEV_RFID
 
 Mark the bench checklist in [README.md](README.md#bench-checklist) as you go and keep the results with the date and the board/core versions.
 
-## Variant: Uno + RC522 + LCD 20x4 (I2C) + ESP32-S3-CAM (OV3660)
+## Your exact parts
 
-This is the parts list of the current build. NOT COMPILED, NOT RUN on real boards.
-A narrated walkthrough is in `docs/hardware-connection-guide.mp4`.
-
-- Uno: `arduino-rfid/rfid_reader.ino` (libraries MFRC522 and LiquidCrystal I2C). RC522 on D10/D13/D11/D12/D9, LCD on A4 (SDA) and A5 (SCL), LCD address 0x27 or 0x3F (scan, do not guess).
-- Uno <-> ESP32-S3 uses the Uno hardware serial pins D1 (TX) and D0 (RX), 115200 8N1. D1 -> 1k in series / 2k to GND -> S3 RX. S3 TX -> D0 directly. Common GND. Unplug D0 and D1 while uploading to the Uno.
-- ESP32-S3: `esp32-controller/controller.ino` with `#define USE_ONBOARD_CAMERA 1` in `config.h`, and `camera_pins.h` copied from `camera_pins.example.h` with the numbers from YOUR board's documentation. `kReaderRxPin` / `kReaderTxPin` (and the lamp and buzzer pins) in `controller.ino` are proposals: set them to free pins on your board.
-- The controller writes its status text to the Uno as `LCD 2 <text>` and the Uno shows it on row 2. The hardware has no 3-2-1 countdown: capture follows "Look at camera" directly.
-- Compile check (arduino-cli, no board attached): the Uno sketch builds (MFRC522 1.4.12, LiquidCrystal I2C 1.1.2, 28% flash); the ESP32-S3 sketch builds with esp32 core 4.0.0 and PLACEHOLDER camera pins (90% flash with the default partition, 37% with `Huge APP`: choose Partition Scheme `Huge APP`). This proves the code compiles, not your wiring or pins.
-- Arduino IDE: add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` under File > Preferences > Additional boards manager URLs, install "esp32 by Espressif Systems", and the libraries MFRC522 and LiquidCrystal I2C. The IDE moves `rfid_reader.ino` / `controller.ino` into a folder of the same name when you open them: accept. Create `config.h` and `camera_pins.h` as extra tabs (tab menu > New Tab). If the Serial Monitor stays empty on a native USB-C ESP32-S3 port, set USB CDC On Boot to Enabled.
+The full wiring, with the level converter and the buzzer, is in `YOUR_BUILD.md`. It replaces the earlier resistor-divider variant.

@@ -14,9 +14,9 @@
     3.3V      3.3V
     GND       GND
 
-  The MFRC522 is a 3.3 V part. The Uno's SPI pins are 5 V logic.
-  Direct connection is not safe until the breakout's level shifting
-  has been measured on the bench. This sketch does not make that safe.
+  The MFRC522 is a 3.3 V part. The Uno's SPI pins are 5 V logic, so SS, SCK, MOSI and RST go through a
+  4-channel level converter (5 V side to the Uno, 3.3 V side to the RC522). MISO is already 3.3 V and goes
+  straight to D12. Do not connect the RC522 directly to the Uno pins.
 
   Serial line to the controller, 115200 8N1, one line:
     SCAN <event_id> <UID>
