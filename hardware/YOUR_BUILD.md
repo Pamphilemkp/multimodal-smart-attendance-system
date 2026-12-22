@@ -120,3 +120,8 @@ Row 8 to row 13, each pin in its own numbered row:
 | 11 | GND -> GND rail | GND -> GND rail |
 | 12 | HV3 <- Uno D11 | LV3 -> RC522 MOSI |
 | 13 | HV4 <- Uno D9 | LV4 -> RC522 RST |
+
+
+## Ready-to-open folders
+
+Everything above is already prepared in `hardware/ready/` (see its README): `1_i2c_scanner`, `2_uno_reader`, `3_camera_check`, `4_s3_controller`. Open a folder with File > Open in the Arduino IDE. In `4_s3_controller/config.h` edit only the five lines marked `<== EDIT` (Wi-Fi name, password, device key, device id, server address). Pins, LEDs, buzzer and the camera pin candidate are pre-set for your parts but still unconfirmed on your board. All four compile (Uno 28%, scanner 11%, camera check 11%, controller 37% with Huge APP). Not run on real boards.

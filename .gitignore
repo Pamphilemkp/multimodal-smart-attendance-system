@@ -73,3 +73,6 @@ hardware/**/secrets.json
 Thumbs.db
 desktop.ini
 hardware/**/camera_pins.h
+# The ready-to-flash S3 config ships with placeholders only; keep real secrets out of commits.
+!hardware/ready/**/config.h
+!hardware/ready/**/camera_pins.h
