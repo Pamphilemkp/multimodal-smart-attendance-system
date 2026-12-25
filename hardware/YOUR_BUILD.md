@@ -125,3 +125,7 @@ Row 8 to row 13, each pin in its own numbered row:
 ## Ready-to-open folders
 
 Everything above is already prepared in `hardware/ready/` (see its README): `1_i2c_scanner`, `2_uno_reader`, `3_camera_check`, `4_s3_controller`. Open a folder with File > Open in the Arduino IDE. In `4_s3_controller/config.h` edit only the five lines marked `<== EDIT` (Wi-Fi name, password, device key, device id, server address). Pins, LEDs, buzzer and the camera pin candidate are pre-set for your parts but still unconfirmed on your board. All four compile (Uno 28%, scanner 11%, camera check 11%, controller 37% with Huge APP). Not run on real boards.
+
+## Connecting your team's working boards to the app
+
+Your team's videos show the Uno + RC522 + LCD reading cards and the ESP32-S3-CAM serving a "Live camera" page. Those are separate sketches with no link to the app. To connect: (1) upload `hardware/ready/2_uno_reader` to the Uno (check the reader wires match SS D10 / RST D9 and the LCD address); (2) copy the working `CAM_PIN_*` defines from the team's camera sketch into `ready/4_s3_controller/camera_pins.h`, edit the five `config.h` lines, upload; (3) add the serial link Uno D1 > 1k > GPIO41 (2k to GND) and GPIO42 > Uno D0, grounds joined; (4) run the API with `--host 0.0.0.0`, allow TCP 8000, check `/api/v1/health` from a phone. Walkthrough video: `docs/team-to-dashboard-guide.mp4`. Not yet seen running on your boards.
