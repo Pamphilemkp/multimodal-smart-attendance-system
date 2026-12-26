@@ -1,7 +1,7 @@
 #pragma once
 
 // FOR ESP32_RFID_Attendance_System (Arduino D2/D3 SoftwareSerial, HC-SR04, RC522, LCD).
-// Edit ONLY the five lines marked  <== EDIT. Everything else matches your team's wiring.
+// Edit ONLY the five lines that end with EDIT in a comment. Everything else matches your team's wiring.
 // Never commit this file after you type real values into it.
 
 #define WIFI_SSID "your-ssid"   // <== EDIT
