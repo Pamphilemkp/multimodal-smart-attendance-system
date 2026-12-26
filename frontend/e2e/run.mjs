@@ -197,6 +197,8 @@ async function main() {
     await page.waitForFunction(() => [...document.images].some((img) => /face\/photo/.test(img.src) && img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
     await page.getByText("Saved preview.").waitFor();
     await shot("student-page");
+    await page.getByText("Active card:").first().scrollIntoViewIfNeeded();
+    await shot("student-card-panel");
     const noPhoto = await context.request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
     assert(noPhoto.status() === 200 && /image\/jpeg/.test(noPhoto.headers()["content-type"]), "photo endpoint should serve a JPEG to a signed-in user");
     const anonymous = await (await browser.newContext()).request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
@@ -208,6 +210,7 @@ async function main() {
     await page.goto(`${BASE}/devices`);
     await page.getByText("DEMO-SIM-A101").first().waitFor();
     await page.getByText("Simulation device").first().waitFor();
+    await shot("devices-page");
     await page.goto(`${BASE}/teaching`);
     await page.getByRole("heading").first().waitFor();
     await page.goto(`${BASE}/reports`);
@@ -379,11 +382,13 @@ async function main() {
   await step("Attendance history lists the one verified record", async () => {
     await page.goto(`${BASE}/attendance`);
     await page.getByText("John Banda").first().waitFor({ timeout: 15000 });
+    await shot("attendance-page");
   });
   await step("Recent attempts in diagnostics include the rejected scans", async () => {
     await page.goto(`${BASE}/diagnostics`);
     await page.getByTestId("diagnostics").waitFor();
     await page.getByText("Recent rejected attempts").waitFor();
+    await shot("diagnostics-page");
     const text = await page.getByTestId("diagnostics").innerText();
     assert(/STUDENT_NOT_ENROLLED/.test(text) && /FACE_MISMATCH/.test(text), "rejected attempts should be listed");
   });
