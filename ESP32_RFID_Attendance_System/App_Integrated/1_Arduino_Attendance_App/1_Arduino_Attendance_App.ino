@@ -15,6 +15,9 @@
     ESP32 -> Arduino   ERR:<text>\n             rejected, or a device or network problem
   The server decides. This sketch never decides attendance by itself.
 
+  To REGISTER a card: tap it. After the server's answer the LCD shows "Card UID:" and the UID for 4 seconds
+  (also in the Serial Monitor). Type that UID on the student's page in the dashboard (RFID card > Assign card).
+
   Bench test WITHOUT the ESP32 or the server: set BENCH_FAKE_ESP32 to 1 below. Every card tap then
   plays a made-up answer, alternately OK and ERR. It proves the reader, the LCD, the sensor and the
   buzzer only. Set it back to 0 for real use.
@@ -35,6 +38,7 @@
 #define LCD_ROWS 4                // 2 or 4
 #define USE_DISTANCE_GATE 1       // 1 = only read cards when someone is closer than NEAR_CM (as the team's sketch)
 #define NEAR_CM 80
+#define SHOW_UID_AFTER_TAP 1      // 1 = after every tap, show the card UID for 4 s (use it to register cards in the dashboard)
 const unsigned long kReplyTimeoutMs = 60000;  // the server needs a few seconds: scan, photo, face match
 
 // ---- Pins (same as the team's sketch) -------------------------------------------------------
@@ -160,6 +164,15 @@ void loop() {
   }
 
   runPresentation(uid);
+
+#if SHOW_UID_AFTER_TAP
+  lcd.clear();
+  lcdLine(0, "Card UID:");
+  lcdLine(1, uid);
+  Serial.print(F("Card UID to register: "));
+  Serial.println(uid);
+  delay(4000);
+#endif
 
   lastScan = millis();
   rfid.PICC_HaltA();

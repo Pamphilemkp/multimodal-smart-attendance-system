@@ -1,5 +1,7 @@
 # Attendance-app version of the ESP32_RFID_Attendance_System
 
+**New to electronics? Start with [`FIRST_DAY_GUIDE.md`](FIRST_DAY_GUIDE.md)**: how the pieces talk, how to read a card's UID and register it on a student, and the step-by-step for the day the boards are plugged in.
+
 The electronics team's sketches (`Arduino_Attendance_Controller`, `ESP32_Camera`) prove that the reader, the LCD, the
 distance sensor and the camera work. They stay in this folder, unchanged, as **bench tests**. They never talk to the
 attendance application. The two sketches in this folder do. They keep the team's wiring, pins and hardware, and add
