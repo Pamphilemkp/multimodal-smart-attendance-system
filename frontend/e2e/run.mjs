@@ -197,6 +197,8 @@ async function main() {
     await page.waitForFunction(() => [...document.images].some((img) => /face\/photo/.test(img.src) && img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
     await page.getByText("Saved preview.").waitFor();
     await shot("student-page");
+    await page.getByText("Active card:").first().scrollIntoViewIfNeeded();
+    await shot("student-card-panel");
     const noPhoto = await context.request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
     assert(noPhoto.status() === 200 && /image\/jpeg/.test(noPhoto.headers()["content-type"]), "photo endpoint should serve a JPEG to a signed-in user");
     const anonymous = await (await browser.newContext()).request.get(`${BASE}/api/v1/students/${john.id}/face/photo`);
