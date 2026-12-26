@@ -1,0 +1,216 @@
+/*
+  Arduino Uno side of the attendance system, for the wiring of ESP32_RFID_Attendance_System.
+
+  Same wiring as the team's Arduino_Attendance_Controller:
+    RC522   SDA D10, SCK D13, MOSI D11, MISO D12, RST D9, 3.3 V, GND
+    HC-SR04 TRIG D6, ECHO D7, 5 V, GND
+    LCD I2C SDA A4, SCL A5, 5 V, GND
+    Buzzer  D5 (signal), GND
+    ESP32   Arduino D3 (TX) -> 1k -> GPIO 1 (2k from that point to GND), Arduino D2 (RX) <- GPIO 2, common GND
+
+  What is new: the ESP32 now talks to the attendance server. Over the same 9600 baud link:
+    Arduino -> ESP32   <UID>\n                  the card UID, uppercase hex, e.g. 04A1B2C3
+    ESP32 -> Arduino   MSG:<text>\n             progress shown on the LCD (Look at camera, Capturing face, ...)
+    ESP32 -> Arduino   OK:<text>\n              attendance accepted (or already marked)
+    ESP32 -> Arduino   ERR:<text>\n             rejected, or a device or network problem
+  The server decides. This sketch never decides attendance by itself.
+
+  Bench test WITHOUT the ESP32 or the server: set BENCH_FAKE_ESP32 to 1 below. Every card tap then
+  plays a made-up answer, alternately OK and ERR. It proves the reader, the LCD, the sensor and the
+  buzzer only. Set it back to 0 for real use.
+
+  Libraries: MFRC522 (GithubCommunity), LiquidCrystal I2C (Frank de Brabander).
+  Board: Arduino Uno. Unplug nothing: this sketch uses SoftwareSerial on D2/D3, not the USB pins.
+*/
+#include <SPI.h>
+#include <MFRC522.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <SoftwareSerial.h>
+
+// ---- Settings you may change ----------------------------------------------------------------
+#define BENCH_FAKE_ESP32 0        // 1 = test without the ESP32 (fake answers)
+#define LCD_ADDRESS 0x27          // 0x3F on some modules: run an I2C scanner if the screen stays blank
+#define LCD_COLS 20               // 16 for a 16x2 LCD, 20 for a 20x4 LCD
+#define LCD_ROWS 4                // 2 or 4
+#define USE_DISTANCE_GATE 1       // 1 = only read cards when someone is closer than NEAR_CM (as the team's sketch)
+#define NEAR_CM 80
+const unsigned long kReplyTimeoutMs = 60000;  // the server needs a few seconds: scan, photo, face match
+
+// ---- Pins (same as the team's sketch) -------------------------------------------------------
+#define RFID_SS 10
+#define RFID_RST 9
+#define TRIG_PIN 6
+#define ECHO_PIN 7
+#define BUZZER 5
+
+SoftwareSerial esp(2, 3);  // RX = D2 (from ESP32 GPIO 2), TX = D3 (to ESP32 GPIO 1 through the divider)
+MFRC522 rfid(RFID_SS, RFID_RST);
+LiquidCrystal_I2C lcd(LCD_ADDRESS, LCD_COLS, LCD_ROWS);
+
+unsigned long lastScan = 0;
+const unsigned long kScanDelayMs = 3000;
+char rxLine[48];
+byte rxUsed = 0;
+
+void lcdLine(byte row, const char *text) {
+  if (row >= LCD_ROWS) return;
+  lcd.setCursor(0, row);
+  byte i = 0;
+  for (; i < LCD_COLS && text[i] != '\0'; i++) lcd.print(text[i]);
+  for (; i < LCD_COLS; i++) lcd.print(' ');
+}
+
+float getDistance() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+  if (duration == 0) return 999;
+  return duration * 0.0343 / 2;
+}
+
+void readUid(char *out, size_t outLen) {
+  size_t used = 0;
+  out[0] = '\0';
+  for (byte i = 0; i < rfid.uid.size && used + 2 < outLen; i++) {
+    snprintf(out + used, outLen - used, "%02X", rfid.uid.uidByte[i]);
+    used += 2;
+  }
+}
+
+// Collects characters from the ESP32 until a full line is there. Never blocks.
+bool readEspLine(char *out, size_t outLen) {
+  while (esp.available()) {
+    char c = (char)esp.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      rxLine[rxUsed] = '\0';
+      rxUsed = 0;
+      strncpy(out, rxLine, outLen - 1);
+      out[outLen - 1] = '\0';
+      return out[0] != '\0';
+    }
+    if (rxUsed < sizeof(rxLine) - 1) rxLine[rxUsed++] = c;
+  }
+  return false;
+}
+
+void soundOk()   { tone(BUZZER, 1500, 120); delay(180); tone(BUZZER, 2000, 160); }
+void soundFail() { tone(BUZZER, 500, 500); }
+
+void setup() {
+  Serial.begin(9600);
+  esp.begin(9600);
+  SPI.begin();
+  rfid.PCD_Init();
+  lcd.init();
+  lcd.backlight();
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(BUZZER, OUTPUT);
+  digitalWrite(BUZZER, LOW);
+
+  lcdLine(0, "Attendance Ready");
+  byte version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+  if (version == 0x00 || version == 0xFF) {
+    lcdLine(1, "RC522 NOT FOUND");  // wiring problem: SDA/SCK/MOSI/MISO/RST or its 3.3 V
+    Serial.println(F("RC522 not found: check its wires and 3.3 V"));
+    delay(3000);
+  } else {
+    lcdLine(1, BENCH_FAKE_ESP32 ? "BENCH: fake server" : "Waiting Student");
+    Serial.print(F("RC522 version 0x"));
+    Serial.println(version, HEX);
+    delay(1500);
+  }
+  lcd.clear();
+}
+
+void loop() {
+#if USE_DISTANCE_GATE
+  if (getDistance() > NEAR_CM) {
+    lcdLine(0, "Attendance Ready");
+    lcdLine(1, "Waiting Student");
+    return;
+  }
+  lcdLine(0, "Student Detected");
+#else
+  lcdLine(0, "Attendance Ready");
+#endif
+  lcdLine(1, "Scan Your Card");
+
+  if (millis() - lastScan < kScanDelayMs) return;
+  if (!rfid.PICC_IsNewCardPresent()) return;
+  if (!rfid.PICC_ReadCardSerial()) return;
+
+  char uid[24];
+  readUid(uid, sizeof(uid));
+  Serial.print(F("RFID UID: "));
+  Serial.println(uid);
+
+  lcd.clear();
+  lcdLine(0, "Card Detected");
+  lcdLine(1, "Contacting server");
+  if (LCD_ROWS >= 4) {
+    char row2[24];
+    snprintf(row2, sizeof(row2), "UID %s", uid);
+    lcdLine(2, row2);   // handy when you register the card on the student in the dashboard
+  }
+
+  runPresentation(uid);
+
+  lastScan = millis();
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+  delay(1500);
+  lcd.clear();
+}
+
+void showResult(bool ok, const char *text) {
+  lcdLine(0, ok ? "Attendance" : "Not accepted");
+  lcdLine(1, text);
+  if (ok) soundOk(); else soundFail();
+  Serial.print(ok ? F("OK: ") : F("ERR: "));
+  Serial.println(text);
+}
+
+#if BENCH_FAKE_ESP32
+void runPresentation(const char *uid) {
+  static bool nextOk = true;
+  (void)uid;
+  lcdLine(1, "Look at camera"); delay(900);
+  lcdLine(1, "Capturing face"); delay(900);
+  lcdLine(1, "Verifying face"); delay(900);
+  showResult(nextOk, nextOk ? "Attendance OK" : "Unknown card");
+  nextOk = !nextOk;
+  delay(1500);
+}
+#else
+void runPresentation(const char *uid) {
+  while (esp.available()) esp.read();  // drop stale bytes
+  rxUsed = 0;
+  esp.println(uid);
+
+  unsigned long start = millis();
+  char line[48];
+  while (millis() - start < kReplyTimeoutMs) {
+    if (!readEspLine(line, sizeof(line))) continue;
+    if (strncmp(line, "MSG:", 4) == 0) {
+      lcdLine(1, line + 4);
+      Serial.print(F("ESP32: "));
+      Serial.println(line + 4);
+    } else if (strncmp(line, "OK:", 3) == 0) {
+      showResult(true, line + 3);
+      delay(1500);
+      return;
+    } else if (strncmp(line, "ERR:", 4) == 0) {
+      showResult(false, line + 4);
+      delay(1500);
+      return;
+    }
+  }
+  showResult(false, "No answer: ESP32?");  // wires, power, Wi-Fi or server
+}
+#endif

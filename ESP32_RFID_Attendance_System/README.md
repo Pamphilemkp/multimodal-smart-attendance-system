@@ -361,3 +361,7 @@ The camera stream is automatically requested from port `81`.
   sketch, while the ESP32 USB monitor uses 115200 baud.
 - A USB cable connected to one board also may require the Serial Monitor to
   be closed before uploading to the other board.
+
+## Connecting this project to the attendance application
+
+The sketches above are the team's bench tests: they never contact the attendance server. For the version that talks to the dashboard, with the same wiring and pins, use `App_Integrated/` and read `App_Integrated/README.md`.

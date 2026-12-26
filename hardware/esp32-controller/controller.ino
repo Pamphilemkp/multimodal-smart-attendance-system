@@ -94,6 +94,18 @@ static bool clockSet = false;
 #ifndef BUZZER_ACTIVE
 #define BUZZER_ACTIVE 0
 #endif
+// Link to the Arduino. Default: 115200 baud and the line protocol "SCAN <event_id> <UID>" / "ACK <event_id>".
+// READER_UID_ONLY 1 = the protocol of ESP32_RFID_Attendance_System: the Arduino sends the bare card UID
+// (one hex line) at READER_BAUD, this board makes the event id itself, and answers with lines
+//   MSG:<status text>     progress (Look at camera, Capturing face, ...)
+//   OK:<text>             attendance accepted (or already marked)
+//   ERR:<text>            anything else
+#ifndef READER_BAUD
+#define READER_BAUD 115200
+#endif
+#ifndef READER_UID_ONLY
+#define READER_UID_ONLY 0
+#endif
 const int kGreenLedPin = GREEN_LED_PIN;
 const int kRedLedPin = RED_LED_PIN;
 const int kBuzzerPin = BUZZER_PIN;
@@ -120,6 +132,9 @@ HardwareSerial CameraSerial(1);
 char activeEventId[40];
 char activeUid[32];
 bool eventInFlight = false;
+int scanAttempts = 0;
+String lastMessage;
+const int kScanAttempts = 3;   // network failures on the first call; the same event_id is reused, so a retry never duplicates
 unsigned long lastHeartbeatMs = 0;
 
 void setup() {
@@ -128,7 +143,7 @@ void setup() {
     secureClient.setCACert(ROOT_CA_PEM);
   }
   secureClient.setTimeout(kHttpTimeoutMs / 1000);
-  ReaderSerial.begin(115200, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
+  ReaderSerial.begin(READER_BAUD, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
 #ifdef USE_ONBOARD_CAMERA
   if (!initOnboardCamera()) {
     Serial.println("Camera init failed: check camera_pins.h against your board's documentation");
@@ -156,9 +171,12 @@ void loop() {
     syncClock();  // certificate validity needs the real date; until then every request would fail
   }
   if (!eventInFlight && readScanLine()) {
+#if !READER_UID_ONLY
     ReaderSerial.print("ACK ");
     ReaderSerial.println(activeEventId);
+#endif
     eventInFlight = true;
+    scanAttempts = 0;
     showLine("Reading card");
   }
   if (eventInFlight) {
@@ -182,6 +200,22 @@ bool readScanLine() {
   }
   String line = ReaderSerial.readStringUntil('\n');
   line.trim();
+#if READER_UID_ONLY
+  line.toUpperCase();
+  if (line.length() < 4 || line.length() > 20) {
+    return false;
+  }
+  for (unsigned int i = 0; i < line.length(); i++) {
+    if (!isxdigit((unsigned char)line[i])) {
+      return false;
+    }
+  }
+  static uint32_t bootSalt = esp_random();
+  static uint32_t counter = 0;
+  snprintf(activeEventId, sizeof(activeEventId), "%08lx-%lu", (unsigned long)bootSalt, (unsigned long)(++counter));
+  line.toCharArray(activeUid, sizeof(activeUid));
+  return true;
+#endif
   if (!line.startsWith("SCAN ")) {
     return false;
   }
@@ -209,15 +243,21 @@ void handleScan() {
   String payload;
   int status = postJson("/api/v1/device/rfid/scans", scanBody(), payload);
   if (status <= 0) {
-    // No answer. Keep eventInFlight so loop() repeats this SAME event_id.
+    // No answer. Keep eventInFlight so loop() repeats this SAME event_id, a few times only: a late
+    // success would otherwise photograph an empty doorway.
     networkError();
+    if (++scanAttempts >= kScanAttempts) {
+      showLine("Server unreachable");
+      endEvent(false);
+      return;
+    }
     delay(500);
     return;
   }
   if (status == 401) {
     showLine("Device error");  // bad or revoked key, or the device is switched off on the server
     failure();
-    eventInFlight = false;
+    endEvent(false);
     return;
   }
   String code = jsonString(payload, "result_code");
@@ -231,7 +271,7 @@ void handleScan() {
   if (sessionId.length() == 0) {
     showLine("Device error");
     failure();
-    eventInFlight = false;
+    endEvent(false);
     return;
   }
   showLine("Look at camera");
@@ -246,7 +286,7 @@ void runVerification(const String &sessionId) {
   if (!captureFrame(&frame, &frameLen)) {
     showLine("Camera error");
     failure();
-    eventInFlight = false;  // the session expires on the server; nothing was uploaded
+    endEvent(false);  // the session expires on the server; nothing was uploaded
     return;
   }
   showLine("Verifying face");
@@ -262,7 +302,7 @@ void runVerification(const String &sessionId) {
   if (!answered) {
     networkError();
     showLine("Device offline");
-    eventInFlight = false;
+    endEvent(false);
     return;
   }
   String code = jsonString(payload, "result_code");
@@ -271,7 +311,7 @@ void runVerification(const String &sessionId) {
   if (code == "VERIFICATION_PENDING") {
     // Should not happen after an upload. Treat it as a failure rather than waiting forever.
     failure();
-    eventInFlight = false;
+    endEvent(false);
     return;
   }
   finishAttempt(code, jsonBool(payload, "attendance_created"));
@@ -336,6 +376,13 @@ bool initOnboardCamera() {
 }
 
 bool captureFrame(uint8_t **out, size_t *outLen) {
+  // The first frames after idle are often stale or under-exposed: drop two, keep the third.
+  for (int i = 0; i < 2; i++) {
+    camera_fb_t *old = esp_camera_fb_get();
+    if (old != nullptr) {
+      esp_camera_fb_return(old);
+    }
+  }
   camera_fb_t *fb = esp_camera_fb_get();
   if (fb == nullptr) {
     return false;
@@ -552,6 +599,19 @@ void finishAttempt(const String &code, bool created) {
     // Every other code, including FACE_VERIFIED with attendance_created false, is a rejection.
     failure();
   }
+  endEvent(code == "ALREADY_MARKED" || (code == "FACE_VERIFIED" && created));
+}
+
+// Closes the current card presentation and, in UID-only mode, tells the Arduino how it ended.
+void endEvent(bool ok) {
+#if READER_UID_ONLY
+  String text = lastMessage.substring(0, 30);
+  text.replace("\n", " ");
+  ReaderSerial.print(ok ? "OK:" : "ERR:");
+  ReaderSerial.println(text);
+#else
+  (void)ok;
+#endif
   eventInFlight = false;
 }
 
@@ -582,10 +642,20 @@ void showLine(const char *text) {
   String now = text == nullptr ? "" : String(text);
   if (now != last) {
     Serial.println(now);
+#if READER_UID_ONLY
+    if (eventInFlight) {
+      ReaderSerial.print("MSG:");
+      ReaderSerial.println(now.substring(0, 30));
+    }
+#else
     String shown = now.substring(0, 20);
     ReaderSerial.print("LCD 2 ");
     ReaderSerial.println(shown);
+#endif
     last = now;
+  }
+  if (now.length() > 0 && now != "Present card") {
+    lastMessage = now;
   }
 }
 
