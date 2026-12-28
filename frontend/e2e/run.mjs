@@ -317,6 +317,14 @@ async function main() {
     await page.getByText("FACE_VERIFIED").first().waitFor({ timeout: 15000 });
     await page.getByText("Attendance recorded").first().waitFor();
     await shot("simulator-verified");
+    if (process.env.E2E_SCREENSHOTS) {
+      const extra = await context.newPage();
+      await extra.setViewportSize({ width: 1280, height: 720 });
+      await extra.goto(`${BASE}/teaching`);
+      await extra.getByText("Open now").first().waitFor();
+      await extra.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, "teaching-open.png") });
+      await extra.close();
+    }
     await page.setViewportSize({ width: 390, height: 800 });
     await shot("simulator-phone");
     await page.setViewportSize({ width: 1280, height: 720 });
