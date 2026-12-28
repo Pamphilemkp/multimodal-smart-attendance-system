@@ -38,6 +38,8 @@
 #define LCD_ROWS 4                // 2 or 4
 #define USE_DISTANCE_GATE 1       // 1 = only read cards when someone is closer than NEAR_CM (as the team's sketch)
 #define NEAR_CM 80
+#define LED_GREEN_PIN -1          // TO BE CONFIRMED with the electronics team: Arduino pin of the green LED (-1 = no LED)
+#define LED_RED_PIN -1            // TO BE CONFIRMED: Arduino pin of the red LED (-1 = no LED). D4 and D8 are free in this wiring.
 #define SHOW_UID_AFTER_TAP 1      // 1 = after every tap, show the card UID for 4 s (use it to register cards in the dashboard)
 const unsigned long kReplyTimeoutMs = 60000;  // the server needs a few seconds: scan, photo, face match
 
@@ -102,6 +104,15 @@ bool readEspLine(char *out, size_t outLen) {
   return false;
 }
 
+void ledsOff() {
+  if (LED_GREEN_PIN >= 0) digitalWrite(LED_GREEN_PIN, LOW);
+  if (LED_RED_PIN >= 0) digitalWrite(LED_RED_PIN, LOW);
+}
+void ledResult(bool ok) {
+  ledsOff();
+  int p = ok ? LED_GREEN_PIN : LED_RED_PIN;
+  if (p >= 0) digitalWrite(p, HIGH);
+}
 void soundOk()   { tone(BUZZER, 1500, 120); delay(180); tone(BUZZER, 2000, 160); }
 void soundFail() { tone(BUZZER, 500, 500); }
 
@@ -116,6 +127,9 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   pinMode(BUZZER, OUTPUT);
   digitalWrite(BUZZER, LOW);
+  if (LED_GREEN_PIN >= 0) pinMode(LED_GREEN_PIN, OUTPUT);
+  if (LED_RED_PIN >= 0) pinMode(LED_RED_PIN, OUTPUT);
+  ledsOff();
 
   lcdLine(0, "Attendance Ready");
   byte version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
@@ -174,6 +188,7 @@ void loop() {
   delay(4000);
 #endif
 
+  ledsOff();
   lastScan = millis();
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
@@ -184,6 +199,7 @@ void loop() {
 void showResult(bool ok, const char *text) {
   lcdLine(0, ok ? "Attendance" : "Not accepted");
   lcdLine(1, text);
+  ledResult(ok);
   if (ok) soundOk(); else soundFail();
   Serial.print(ok ? F("OK: ") : F("ERR: "));
   Serial.println(text);
