@@ -365,6 +365,7 @@ def activity(session_id: int, user: User = Depends(get_current_user), db: Sessio
         "session": sessions.pack_session(db, payload["session"]),
         "attendance": [_one(db, record) for record in payload["records"]],
         "verifications": [sessions.pack_check(db, item, zone) for item in payload["checks"]],
+        "roster": payload["roster"],
     }
 
 

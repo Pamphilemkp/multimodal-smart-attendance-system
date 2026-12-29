@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, CodeName, Empty, Field, TextInput } from "../../../components/ui";
+import { Banner, Button, CodeName, Empty, Field, StatusPill, TextInput } from "../../../components/ui";
 import { api } from "../../../lib/api";
 import { codeNameLabel } from "../../../lib/codes.mjs";
 import { badgeClass, explainResult } from "../../../lib/results";
@@ -272,7 +272,40 @@ export default function TeachingPage() {
           {activity && (
             <p className="text-sm text-slate-600">Present records: {activity.attendance.length}. Opening the session did not create them.</p>
           )}
+          {activity?.roster && <NotMarked roster={activity.roster} />}
         </section>
+      )}
+    </div>
+  );
+}
+
+function NotMarked({ roster }) {
+  const missing = roster.not_marked;
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4" data-testid="not-marked">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-slate-900">Not marked yet</h3>
+        <StatusPill tone={missing.length === 0 ? "ok" : "warn"}>{roster.marked} of {roster.expected} marked</StatusPill>
+      </div>
+      {roster.expected === 0 && <Empty>No student is enrolled in this class and course.</Empty>}
+      {roster.expected > 0 && missing.length === 0 && <p className="text-sm text-emerald-800">Everyone enrolled in this lesson is marked.</p>}
+      {missing.length > 0 && (
+        <ul className="divide-y divide-slate-200 text-sm">
+          {missing.map((student) => (
+            <li key={student.student_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="min-w-0">
+                <span className="font-medium text-slate-900">{student.student_name}</span>
+                <span className="ml-2 text-xs text-slate-500" dir="ltr">{student.student_number}</span>
+              </span>
+              <span className="flex flex-wrap items-center gap-1.5">
+                {!student.has_card && <StatusPill tone="fail">No card</StatusPill>}
+                {!student.has_face && <StatusPill tone="fail">No enrolled face</StatusPill>}
+                {student.last_result_code && <StatusPill tone="warn">Tried {student.attempts}x: {student.last_result_code}</StatusPill>}
+                {student.has_card && student.has_face && !student.last_result_code && <StatusPill tone="unknown">Has not tapped</StatusPill>}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

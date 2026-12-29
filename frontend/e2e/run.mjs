@@ -323,6 +323,11 @@ async function main() {
       await extra.goto(`${BASE}/teaching`);
       await extra.getByText("Open now").first().waitFor();
       await extra.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, "teaching-open.png") });
+      await extra.getByRole("button", { name: "Monitor" }).first().click();
+      await extra.getByTestId("not-marked").waitFor({ timeout: 15000 });
+      await extra.getByText("Not marked yet").waitFor();
+      await extra.getByTestId("not-marked").scrollIntoViewIfNeeded();
+      await extra.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, "monitor-not-marked.png") });
       await extra.close();
     }
     await page.setViewportSize({ width: 390, height: 800 });

@@ -17,8 +17,12 @@ from app.models import (
     Classroom,
     Course,
     DeviceNode,
+    Enrollment,
+    FaceTemplate,
+    RFIDCard,
     SchoolClass,
     Student,
+    StudentClassAssignment,
     TimetableEntry,
     User,
     VerificationSession,
@@ -327,7 +331,56 @@ def session_activity(db: Session, user: User, session_id: int) -> dict:
         .where(VerificationSession.attendance_session_id == row.id)
         .order_by(VerificationSession.created_at.desc())
     ).all()
-    return {"session": row, "records": records, "checks": checks}
+    return {"session": row, "records": records, "checks": checks, "roster": roster_status(db, row, records, checks)}
+
+
+def roster_status(db: Session, row: AttendanceSession, records, checks) -> dict:
+    """Who should be in this lesson and has not been marked yet.
+
+    The roster is the students with an active class assignment and an active enrollment in the lesson's
+    class and course. A student counts as marked when this session has a record that is not 'absent'.
+    """
+    roster = db.scalars(
+        select(Student)
+        .join(StudentClassAssignment, StudentClassAssignment.student_id == Student.id)
+        .join(
+            Enrollment,
+            (Enrollment.student_id == Student.id)
+            & (Enrollment.course_id == row.course_id)
+            & (Enrollment.school_class_id == row.school_class_id)
+            & Enrollment.is_active.is_(True),
+        )
+        .where(
+            StudentClassAssignment.school_class_id == row.school_class_id,
+            StudentClassAssignment.is_active.is_(True),
+            Student.is_active.is_(True),
+        )
+        .order_by(Student.student_number)
+    ).unique().all()
+    marked = {record.student_id for record in records if record.status != "absent"}
+    ids = [student.id for student in roster]
+    carded = set(db.scalars(select(RFIDCard.student_id).where(RFIDCard.student_id.in_(ids), RFIDCard.is_active.is_(True))).all()) if ids else set()
+    faced = set(db.scalars(select(FaceTemplate.student_id).where(FaceTemplate.student_id.in_(ids), FaceTemplate.is_active.is_(True))).all()) if ids else set()
+    tries: dict[int, list] = {}
+    for check in checks:  # newest first
+        tries.setdefault(check.student_id, []).append(check)
+    missing = []
+    for student in roster:
+        if student.id in marked:
+            continue
+        attempts = tries.get(student.id, [])
+        missing.append(
+            {
+                "student_id": student.id,
+                "student_number": student.student_number,
+                "student_name": f"{student.first_name} {student.last_name}",
+                "has_card": student.id in carded,
+                "has_face": student.id in faced,
+                "attempts": len(attempts),
+                "last_result_code": attempts[0].result_code if attempts else None,
+            }
+        )
+    return {"expected": len(roster), "marked": len([s for s in roster if s.id in marked]), "not_marked": missing}
 
 
 def teaching_board(db: Session, user: User) -> dict:

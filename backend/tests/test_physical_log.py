@@ -81,3 +81,25 @@ def test_readiness_tells_whether_board_and_camera_are_ready(client, admin):
     fourth = client.get("/api/v1/physical/readiness").json()["devices"][0]
     assert fourth["camera_proven"] is True
     assert "api_key" not in client.get("/api/v1/physical/readiness").text
+
+
+def test_lesson_monitor_lists_enrolled_students_who_are_not_marked(client, admin):
+    room, device = _world(client)
+    ada = _student(client, "S100", "Ada", "Lovelace")
+    grace = _student(client, "S200", "Grace", "Hopper")
+    assert _card(client, ada["id"], "AAAA1111").status_code == 201
+    assert _enroll(client, ada["id"], "embed:AAA").status_code == 201
+    lesson = open_manual_session(client, room["id"], [ada["id"], grace["id"]], code="cu111")
+    sid = lesson["session"]["id"]
+
+    before = client.get(f"/api/v1/attendance-sessions/{sid}/activity").json()["roster"]
+    assert before["expected"] == 2 and before["marked"] == 0
+    assert [m["student_number"] for m in before["not_marked"]] == ["S100", "S200"]
+    ada_row, grace_row = before["not_marked"]
+    assert ada_row["has_card"] is True and ada_row["has_face"] is True
+    assert grace_row["has_card"] is False and grace_row["has_face"] is False
+
+    pending = _scan(client, device["api_key"], "AAAA1111", "evt-roster")
+    assert _image(client, device["api_key"], pending.json()["session_id"], "probe:AAA").json()["attendance_created"] is True
+    after = client.get(f"/api/v1/attendance-sessions/{sid}/activity").json()["roster"]
+    assert after["marked"] == 1 and [m["student_number"] for m in after["not_marked"]] == ["S200"]
