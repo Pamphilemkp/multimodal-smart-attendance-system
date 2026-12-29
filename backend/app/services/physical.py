@@ -15,7 +15,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.timeutil import as_utc, format_local, local_date, utcnow
+from app.core.timeutil import day_bounds, as_utc, format_local, local_date, utcnow
 from app.models import (
     AppSetting,
     AttendanceSession,
@@ -59,13 +59,9 @@ def scan_log(db: Session, *, source: str, device_id: str | None, known: str | No
     if device_id:
         stmt = stmt.where(DeviceNode.device_id == device_id)
     if on_date is not None:
-        # Compare in the school's local calendar: build the UTC window for that local day.
-        from zoneinfo import ZoneInfo
-        from datetime import datetime, time
-
-        tz = ZoneInfo(zone)
-        start = datetime.combine(on_date, time.min, tzinfo=tz)
-        stmt = stmt.where(DeviceEvent.created_at >= start, DeviceEvent.created_at < start + timedelta(days=1))
+        # The school's local calendar day, expressed as a UTC window (timestamps are stored in UTC).
+        start, end = day_bounds(on_date, zone)
+        stmt = stmt.where(DeviceEvent.created_at >= start, DeviceEvent.created_at < end)
     rows_all = None
     if known in {"known", "unknown"}:
         # Known/unknown is decided from the audit row, so it is filtered after loading that page window.
@@ -242,7 +238,7 @@ def readiness(db: Session) -> list[dict]:
         elif cam is True:
             esp.append(check("camera", "Camera started", "ok", "The board reports the camera is running."))
         else:
-            esp.append(check("camera", "Camera started", "unknown", "Not reported (older firmware). Upload the current 2_ESP32_Attendance_App."))
+            esp.append(check("camera", "Camera started", "unknown", "Not reported (older firmware). Upload the current firmware/esp32_cam."))
         if photo is None:
             esp.append(check("photo", "Photo reached the server", "unknown", "Not yet. One registered card tap with an open lesson proves the whole camera path."))
         else:

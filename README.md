@@ -12,7 +12,7 @@ This repository is a monorepo:
 - `frontend/` is a Next.js App Router dashboard in JavaScript. It reads and writes only through the Python API. It does not have its own database.
 - `docs/` is the contract for software and for the electronics team.
 
-The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, and firmware. Sketches and the serial line live in [hardware/README.md](hardware/README.md). This software returns status codes. It does not drive GPIO. Physical integration is not complete and is not claimed as tested.
+The electronics team owns the Arduino, RC522, ESP32 boards, LCD, LEDs, buzzer, and firmware. Sketches and the serial line live in [firmware/README.md](firmware/README.md). This software returns status codes. It does not drive GPIO. Physical integration is not complete and is not claimed as tested.
 
 ## Test with your computer camera
 
@@ -327,7 +327,7 @@ Do not paste real secrets into issues, screenshots, or chat.
 - [docs/api-contract.md](docs/api-contract.md)
 - [docs/device-communication-protocol.md](docs/device-communication-protocol.md)
 - [docs/testing-hub.md](docs/testing-hub.md)
-- [hardware/README.md](hardware/README.md)
+- [firmware/README.md](firmware/README.md)
 - [docs/hardware-integration.md](docs/hardware-integration.md)
 - [docs/face-recognition.md](docs/face-recognition.md)
 - [docs/privacy-and-security.md](docs/privacy-and-security.md)
@@ -345,7 +345,7 @@ cd backend && python -m app.scripts.backup_db backup # online SQLite backup
 cd frontend && node e2e/run.mjs                      # Playwright browser tests (see docs/final-testing-guide.md)
 ```
 
-The laptop simulator now uses the same device routes as the hardware. Admin page **System diagnostics** shows database, migration, index, recognizer and device health. Read `docs/final-system-audit.md`, `docs/database-integrity.md`, `docs/final-testing-guide.md`, `docs/production-readiness.md` and `hardware/README.md`. Hardware sketches are not compiled or run on boards.
+The laptop simulator now uses the same device routes as the hardware. Admin page **System diagnostics** shows database, migration, index, recognizer and device health. Read `docs/final-system-audit.md`, `docs/database-integrity.md`, `docs/final-testing-guide.md`, `docs/production-readiness.md` and `firmware/README.md`. Hardware sketches are not compiled or run on boards.
 
 ## Production and verification additions
 
@@ -365,5 +365,5 @@ The laptop simulator now uses the same device routes as the hardware. Admin page
 - **Lesson monitor, "Not marked yet":** under the scans table, the students enrolled in the lesson's class and course who have no present record yet, with why (no card, no enrolled face, or the last failed result). `GET /api/v1/attendance-sessions/{id}/activity` now also returns `roster` (`expected`, `marked`, `not_marked`). A record corrected to *absent* counts as not marked.
 - **Arduino and ESP32 shown separately.** Each physical device card has a signal path (Arduino, ESP32, Server), a "What to do now" line, and one panel per board. The server only talks to the ESP32, so the Arduino is judged from what the ESP32 reports. The Arduino sends `HB` over the two wires every 3 s, the ESP32 answers `HB:<wifi><server><camera>` (1 ok, 0 failed, - unknown) and includes `reader_link_age_s`, `camera_ready`, `wifi_rssi`, `uptime_s` and `fw` in its 30 s heartbeat body. All fields are optional: firmware that sends no body still works, and the Arduino panel then says "not reported". The last report is stored as one small row per device in `app_settings` (no migration).
 - **On the Arduino LCD** (4-row display) rows 3 and 4 show `ESP32:OK WiFi:OK` and `Server:OK Camera:OK`; `NO` means failed and `--` unknown. The same line is printed in the Serial Monitor as `Status: ...`. With `BENCH_FAKE_ESP32 1` it shows `BENCH MODE`.
-- Both programs under `ESP32_RFID_Attendance_System/App_Integrated/` must be uploaded again for this to work. Compiled only (Uno 43 %, ESP32-S3 36 %); not run on real boards.
+- Both programs must be uploaded again for this to work: `firmware/uno_reader` (Arduino IDE) and `firmware/esp32_cam` (VS Code + PlatformIO). Compiled only (Uno 43 %, ESP32-S3 29 %); not run on real boards.
 

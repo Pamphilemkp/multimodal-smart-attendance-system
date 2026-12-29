@@ -209,17 +209,17 @@ Not an error. The ten required scenarios are: success, unknown card, inactive ca
 
 ---
 
-## 6. Compile the three sketches with Arduino CLI
+## 6. Compile the firmware with Arduino CLI (optional check)
 
-Install Arduino CLI from the official page (<https://docs.arduino.cc/arduino-cli/installation/>), then use the block in [`hardware/README.md`](../hardware/README.md#compiling-not-yet-done). Summary:
+Install Arduino CLI from the official page (<https://docs.arduino.cc/arduino-cli/installation/>). The firmware is in [`firmware/`](../firmware/README.md). Summary:
 
-| Sketch | Board | FQBN | Library |
+| Source | Board | FQBN | Libraries |
 | --- | --- | --- | --- |
-| `hardware\arduino-rfid\rfid_reader.ino` | Arduino Uno | `arduino:avr:uno` | `MFRC522` |
-| `hardware\esp32-controller\controller.ino` | ESP32 Dev Module | `esp32:esp32:esp32` | none |
-| `hardware\esp32-camera\camera_node.ino` | AI Thinker ESP32-CAM | `esp32:esp32:esp32cam` | none |
+| `firmware/uno_reader` | Arduino Uno | `arduino:avr:uno` | `MFRC522`, `LiquidCrystal I2C` |
+| `firmware/uno_link_test` | Arduino Uno | `arduino:avr:uno` | none |
+| `firmware/esp32_cam/src/main.cpp` (with `include/`) | ESP32-S3 | `esp32:esp32:esp32s3:PartitionScheme=huge_app` | none |
 
-Needs the Espressif index URL for the ESP32 core, and the sketches are compiled from **staged copies** because Arduino CLI requires the folder name to match the `.ino` name. A successful compile means *"the code builds for that board and fits in memory"*. It does **not** mean the wiring, serial protocol, Wi-Fi, TLS, camera or reader work: those are physical tests (section 7). **No sketch has been compiled yet.**
+The normal way to build the ESP32 program is PlatformIO (`firmware/esp32_cam/platformio.ini`). For an Arduino CLI check, copy `main.cpp`, `config.example.h` (as `config.h`) and `camera_pins.h` into one folder with an empty `.ino`, and install `esp32:esp32@2.0.17` (the version PlatformIO pins). A successful compile means *"the code builds for that board and fits in memory"*. It does **not** mean the wiring, serial protocol, Wi-Fi, TLS, camera or reader work: those are physical tests (section 7). The firmware compiled in the author's checks; it has not been run on a board.
 
 ---
 
@@ -237,7 +237,7 @@ Do these in order. Stop and report at the first failure.
 - [ ] Three sketches compile with the commands above; core version recorded.
 
 **C. Bench, one board at a time, powered from USB, nothing mounted**
-- [ ] Confirm each pin in `hardware/README.md` marked TO BE CONFIRMED against the real board and wiring; correct the constants, not the docs.
+- [ ] Confirm each pin in `firmware/README.md` marked TO BE CONFIRMED against the real board and wiring; correct the constants, not the docs.
 - [ ] Voltage: MFRC522 on 3.3 V only; a divider or level shifter on every Uno TX → ESP32 RX line; common ground; ESP32-CAM on a supply that can deliver its peak current.
 - [ ] Reader: tap a card, serial monitor shows `SCAN <id> <UID>` repeating until `ACK`.
 - [ ] Camera: `SNAP` returns `JPEG n`, bytes, `END`. Note the boot-log noise after reset.

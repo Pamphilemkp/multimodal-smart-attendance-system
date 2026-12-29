@@ -150,7 +150,7 @@ function PowerOnGuide() {
           ))}
         </ol>
         <p className="mt-3 text-xs text-slate-500">
-          Still stuck? Open the Serial Monitor at 115200 for each board and read the lines starting with Status, From Arduino, Server answer. LINK_TROUBLESHOOTING.md in the hardware folder lists each message and what to do.
+          Still stuck? Open the Serial Monitor at 115200 for each board and read the lines starting with Status, From Arduino, Server answer. firmware/README.md (sections 5 and 6) has the wire test and a table of every message.
         </p>
       </details>
     </Panel>

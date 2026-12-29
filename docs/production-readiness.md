@@ -20,7 +20,7 @@
 ## 1. HTTPS
 
 - Terminate TLS in a reverse proxy (`deploy/Caddyfile.example`; nginx works the same). Bind uvicorn and Next.js to `127.0.0.1`. Set `ENVIRONMENT=production`, `COOKIE_SECURE=true`, `CORS_ORIGINS` to the https origin.
-- Devices call the same https origin; certificate-chain and host-name validation are done by the ESP32 against the CA pasted into `config.h` (`hardware/README.md`). Never use `setInsecure()` or an `http://` URL in production; the sketch refuses both and a test guards it.
+- Devices call the same https origin; certificate-chain and host-name validation are done by the ESP32 against the CA pasted into `include/config.h` (`firmware/README.md`). Never use `setInsecure()` or an `http://` URL in production; the sketch refuses both and a test guards it.
 - A campus-internal host name needs a certificate from a CA the board trusts (campus CA) because public CAs will not issue for private names.
 - **Limitations:** the board's TLS handling is not tested (no board); the CA is baked into firmware, so a CA change needs a reflash; ESP32 heap may limit frame size under TLS.
 
@@ -65,4 +65,4 @@ SQLite in WAL mode with a 15 s busy timeout handled 12 parallel scan retries plu
 
 ## Go-live check
 
-`python -m app.scripts.preflight` (read-only) reports PASS/WARN/FAIL for production flags, CORS, migrations, models, integrity indexes, demo-flag, enrolled faces and terminal heartbeats. It checks the server only. Physical bring-up is in `hardware/CONNECT_PHYSICAL.md`.
+`python -m app.scripts.preflight` (read-only) reports PASS/WARN/FAIL for production flags, CORS, migrations, models, integrity indexes, demo-flag, enrolled faces and terminal heartbeats. It checks the server only. Physical bring-up is in `firmware/README.md`.

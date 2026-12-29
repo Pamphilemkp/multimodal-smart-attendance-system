@@ -1,6 +1,6 @@
-"""The HTTP calls hardware/esp32-controller/controller.ino makes, rebuilt byte for byte.
+"""The HTTP calls firmware/esp32_cam/src/main.cpp makes, rebuilt byte for byte.
 
-The firmware has not been compiled or run on a board. These tests prove that the requests it is
+The firmware compiles but has not been run end to end on a board. These tests prove that the requests it is
 written to send are accepted by the real backend and answered the way the firmware expects. They
 do not prove the firmware compiles or that the boards behave.
 """
@@ -16,8 +16,9 @@ from tests.factories import open_manual_session
 from tests.fakes import make_tagged_png
 from tests.test_system import _card, _enroll, _student, _world
 
-FIRMWARE_DIR = Path(__file__).resolve().parents[2] / "hardware" / "esp32-controller"
-FIRMWARE = (Path(__file__).resolve().parents[2] / "hardware" / "esp32-controller" / "controller.ino").read_text(encoding="utf-8")
+REPO = Path(__file__).resolve().parents[2]
+FIRMWARE_DIR = REPO / "firmware" / "esp32_cam" / "include"
+FIRMWARE = (REPO / "firmware" / "esp32_cam" / "src" / "main.cpp").read_text(encoding="utf-8")
 BOUNDARY = "----attendanceFrame7a1c"
 
 
@@ -136,5 +137,5 @@ def test_example_config_defaults_to_https_and_keeps_secrets_out_of_git():
     assert base.startswith("https://")
     assert re.search(r"^// #define ALLOW_INSECURE_HTTP 1", config, re.M), "insecure mode must be opt-in and commented out"
     assert "PASTE-THE-CA-CERTIFICATE" in config
-    ignore = (Path(FIRMWARE_DIR).parents[1] / ".gitignore").read_text(encoding="utf-8")
+    ignore = (REPO / ".gitignore").read_text(encoding="utf-8")
     assert "config.h" in ignore

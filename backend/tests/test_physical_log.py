@@ -143,3 +143,26 @@ def test_heartbeat_report_separates_the_arduino_from_the_esp32(client, admin):
 
     # Bad values are refused, nothing is stored from them.
     assert client.post("/api/v1/device/heartbeat", json={"wifi_rssi": 50}, headers=headers).status_code == 422
+
+
+def test_taps_today_uses_the_school_day_even_after_local_midnight(client, admin, monkeypatch):
+    """Asia/Nicosia is UTC+2: at 22:30 UTC the school day is already tomorrow. A tap then must count as today."""
+    from datetime import timezone
+
+    from app.services import physical
+
+    _room, device = _world(client)
+    assert _scan(client, device["api_key"], "BBBB2222", "evt-midnight").status_code == 200
+    real_now = physical.utcnow()
+    local_midnight_utc = real_now.replace(hour=22, minute=30, second=0, microsecond=0, tzinfo=timezone.utc)
+    # Pretend "now" is 22:30 UTC and move the stored event to that minute: local time is 00:30 of the next day.
+    from app.db.session import get_session_factory
+    from app.models import DeviceEvent
+
+    with get_session_factory()() as db:
+        for event in db.query(DeviceEvent).all():
+            event.created_at = local_midnight_utc
+        db.commit()
+    monkeypatch.setattr(physical, "utcnow", lambda: local_midnight_utc.replace(minute=45))
+    summary = client.get("/api/v1/physical/summary").json()
+    assert summary["scans"] == 1 and summary["unknown"] == 1

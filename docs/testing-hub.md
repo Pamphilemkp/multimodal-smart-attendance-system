@@ -129,7 +129,7 @@ None of the following has been run on the boards for this repository.
 - LCD text, the red LED, the green LED, and the buzzer on a real node.
 - A face threshold measured from this school's own photos. The configured starting point is `0.363`. It has not been lowered for this test, and it is not a measured error rate.
 
-The laptop path is the stand-in until those checks are done on a bench. The sketches, the `SCAN` line, and the lamp table are in [hardware/README.md](../hardware/README.md). Wiring notes that are still unconfirmed are also in [hardware-integration.md](hardware-integration.md).
+The laptop path is the stand-in until those checks are done on a bench. The sketches and the serial line are in [firmware/README.md](../firmware/README.md). Wiring notes that are still unconfirmed are also in [hardware-integration.md](hardware-integration.md).
 
 Camera permission denied, no camera, and a disconnected camera are states of this page. They upload nothing. They were not exercised in a browser for this document unless a later report says a browser was driven.
 

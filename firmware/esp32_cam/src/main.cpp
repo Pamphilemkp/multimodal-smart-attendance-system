@@ -1,46 +1,39 @@
 /*
-  ESP32-WROOM controller.
+  ESP32-S3-CAM attendance terminal (PlatformIO project: firmware/esp32_cam).
 
-  Two builds. Default: separate ESP32-CAM over UART (SNAP / JPEG / END). With  #define USE_ONBOARD_CAMERA
-  (put it in config.h) the camera is on this board, e.g. an ESP32-S3-CAM with an OV3660: then
-  camera_pins.h (copied from camera_pins.example.h, YOUR board's pins) replaces the UART camera link.
+  What it does
+    The Arduino reader sends the card UID over two wires. This board sends it to the attendance server,
+    takes one photo with its own camera, uploads the photo and shows what the SERVER decided. It never
+    decides attendance itself. Green lamp and success beep happen only for FACE_VERIFIED with
+    attendance_created true.
 
-  Role: take the Arduino's card line, send it to the backend, fetch one fresh frame from the
-  ESP32-CAM, upload that frame, and show what the BACKEND decided. This board never decides
-  attendance. Green lamp and success beep happen only for FACE_VERIFIED with attendance_created true.
+  The two wires to the Arduino (UART2, READER_BAUD 9600 8N1, pins READER_RX_PIN / READER_TX_PIN in config.h)
+    Arduino -> ESP32   <UID>            the bare card UID, one hex line
+    Arduino -> ESP32   HB               every 3 s: "are you there?"
+    ESP32 -> Arduino   HB:<w><s><c>     wifi, server, camera: 1 ok, 0 failed, - unknown
+    ESP32 -> Arduino   MSG:<text>       progress for the Arduino LCD
+    ESP32 -> Arduino   OK:<text>        attendance accepted (or already marked)
+    ESP32 -> Arduino   ERR:<text>       anything else
 
-  STATUS: written against the real backend routes and tested against them only through the
-  server's own automated tests and a scripted client. NOT COMPILED and NOT RUN on a real board.
-  The ESP32 core version, the LCD part, and every pin below are unconfirmed (see hardware/README.md).
-
-  Wi-Fi, server address, device id and the device key come from config.h (gitignored).
-  Copy config.example.h to config.h on the machine that flashes the board.
-
-  --- Link to the Arduino reader (UART2), 115200 8N1 -------------------------------------------
-    in :  SCAN <event_id> <UID>
-    out:  ACK <event_id>          (the line is accepted; the controller now owns the retries)
-    out:  LCD <row 0-3> <text>    (what to show on the 20x4 LCD fitted to the Arduino)
-
-  --- Link to the ESP32-CAM (UART1), CAMERA_BAUD 8N1 -------------------------------------------
-    out:  SNAP\n
-    in :  JPEG <byte_count>\n  <byte_count raw JPEG bytes>  \nEND\n     success
-    in :  CAMERA_ERROR\n                                                  camera failed
-  Anything else, or no answer inside the timeout, is a camera error. Nothing is stored.
-
-  --- HTTP (X-Device-Key on every call) --------------------------------------------------------
+  HTTP (X-Device-Key on every call, no timestamp is ever sent: the server clock decides)
     POST /api/v1/device/rfid/scans              {"device_id","event_id","card_uid"}
     POST /api/v1/device/sessions/{id}/image     multipart/form-data, field "image", file name frame.jpg
-    GET  /api/v1/device/sessions/{id}           only used as a fallback poll
-    POST /api/v1/device/heartbeat               every HEARTBEAT_MS while idle
-  No timestamp is ever sent. The server clock is the only attendance time.
+    GET  /api/v1/device/sessions/{id}           fallback poll only
+    POST /api/v1/device/heartbeat               every 30 s while idle (also reports the Arduino link and the camera)
 
-  --- Retry policy -----------------------------------------------------------------------------
-    * Scan POST: on a network failure, repeat with the SAME event_id (the server replays the stored
-      answer, so a retry can never create a second pending session or a second attendance).
-    * Image POST: up to kImageAttempts with the same frame. The server answers a completed session
-      with its stored result, so a retry after a lost reply is safe.
+  Retry policy
+    * Scan POST: on a network failure repeat with the SAME event_id (the server replays the stored answer,
+      so a retry never creates a second session or a second attendance).
+    * Image POST: up to kImageAttempts with the same frame.
     * A network failure is a local state (NETWORK_ERROR). It is never shown as success.
+
+  Settings (Wi-Fi, server address, device id, device key) live in include/config.h. That file is not committed:
+  copy include/config.example.h to include/config.h.
+
+  STATUS: compiled, never run end to end on a real board by the author. See firmware/README.md.
 */
+
+#include <Arduino.h>
 
 #if __has_include("config.h")
 #include "config.h"
@@ -52,6 +45,35 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
+
+// PlatformIO compiles this as a normal C++ file, so every function used before its definition is declared here.
+void answerArduinoHeartbeat();
+void serviceReaderWhileOffline();
+bool readScanLine();
+void handleScan();
+void runVerification(const String &sessionId);
+bool initOnboardCamera();
+bool captureFrame(uint8_t **out, size_t *outLen);
+void syncClock();
+String scanBody();
+String baseUrl();
+bool keyIsPlaceholder();
+void printStatusLine();
+int postJson(const char *path, const String &body, String &payload);
+bool uploadFrame(const String &sessionId, const uint8_t *frame, size_t frameLen, String &payload);
+void sendHeartbeat();
+void finishAttempt(const String &code, bool created);
+void endEvent(bool ok);
+void beep(unsigned int frequency, unsigned long durationMs);
+void lamps(bool green, bool red);
+void showLine(const char *text);
+void success();
+void failure();
+void neutral();
+void waiting();
+void networkError();
+String jsonString(const String &payload, const char *key);
+bool jsonBool(const String &payload, const char *key);
 
 // ---- TLS -------------------------------------------------------------------------------------
 // Production: SERVER_BASE starts with https:// and ROOT_CA_PEM holds the root (or issuing) CA that
@@ -136,6 +158,13 @@ int scanAttempts = 0;
 String lastMessage;
 const int kScanAttempts = 3;   // network failures on the first call; the same event_id is reused, so a retry never duplicates
 unsigned long lastHeartbeatMs = 0;
+// Link status reported to the Arduino (HB:<wifi><server><camera>) and to the server (heartbeat body).
+bool cameraReady = false;
+bool arduinoSeen = false;
+unsigned long lastArduinoHbMs = 0;
+unsigned long lastStatusMs = 0;
+unsigned long readerRxBytes = 0;
+char lastBeatState = '-';   // '-' not tried yet, '1' last heartbeat accepted, '0' last heartbeat failed
 
 void setup() {
   Serial.begin(115200);
@@ -145,12 +174,23 @@ void setup() {
   secureClient.setTimeout(kHttpTimeoutMs / 1000);
   ReaderSerial.begin(READER_BAUD, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
 #ifdef USE_ONBOARD_CAMERA
-  if (!initOnboardCamera()) {
+  cameraReady = initOnboardCamera();
+  if (!cameraReady) {
     Serial.println("Camera init failed: check camera_pins.h against your board's documentation");
   }
 #else
   CameraSerial.begin(CAMERA_BAUD, SERIAL_8N1, kCameraRxPin, kCameraTxPin);
+  cameraReady = true;  // an external camera board cannot be checked from here
 #endif
+  lastHeartbeatMs = millis() - kHeartbeatMs;  // first heartbeat right after Wi-Fi is up
+  Serial.println();
+  Serial.println("=== Attendance terminal (firmware app-integrated-2) ===");
+  Serial.printf("Wi-Fi network : %s\n", WIFI_SSID);
+  Serial.printf("Server        : %s\n", baseUrl().c_str());
+  Serial.printf("Device id     : %s\n", DEVICE_ID);
+  Serial.printf("Device key    : %s\n", keyIsPlaceholder() ? "NOT SET: still the example text, paste the key from the Devices page into include/config.h" : "set");
+  Serial.printf("Plain http    : %s\n", baseUrl().startsWith("http://") ? (ALLOW_INSECURE_HTTP ? "allowed (bench test only)" : "REFUSED: add  #define ALLOW_INSECURE_HTTP 1  to config.h for a bench test") : "not used");
+  Serial.printf("Arduino wires : RX GPIO%d, TX GPIO%d, %d baud\n", kReaderRxPin, kReaderTxPin, READER_BAUD);
   if (kGreenLedPin >= 0) pinMode(kGreenLedPin, OUTPUT);
   if (kRedLedPin >= 0) pinMode(kRedLedPin, OUTPUT);
   if (kBuzzerPin >= 0) pinMode(kBuzzerPin, OUTPUT);
@@ -161,7 +201,9 @@ void setup() {
 }
 
 void loop() {
+  printStatusLine();
   if (WiFi.status() != WL_CONNECTED) {
+    serviceReaderWhileOffline();
     showLine("Device offline");
     networkError();
     delay(1000);
@@ -194,12 +236,42 @@ void loop() {
 // Reader line
 // ---------------------------------------------------------------------------------------------
 
+// "HB" from the Arduino every few seconds: answer with HB:<wifi><server><camera> (1 ok, 0 failed, - unknown).
+void answerArduinoHeartbeat() {
+  if (!arduinoSeen || millis() - lastArduinoHbMs > 10000) {
+    Serial.println("Arduino link UP: HB received, the two wires work");
+  }
+  arduinoSeen = true;
+  lastArduinoHbMs = millis();
+  ReaderSerial.print("HB:");
+  ReaderSerial.print(WiFi.status() == WL_CONNECTED ? '1' : '0');
+  ReaderSerial.print(lastBeatState);
+  ReaderSerial.println(cameraReady ? '1' : '0');
+}
+
+// While Wi-Fi is down the normal loop returns early. Keep answering the Arduino so it can show why.
+void serviceReaderWhileOffline() {
+#if READER_UID_ONLY
+  if (readScanLine()) {
+    ReaderSerial.println("ERR:Wi-Fi offline");
+  }
+#endif
+}
+
 bool readScanLine() {
-  if (!ReaderSerial.available()) {
+  int waiting = ReaderSerial.available();
+  if (waiting <= 0) {
     return false;
   }
+  readerRxBytes += (unsigned long)waiting;
   String line = ReaderSerial.readStringUntil('\n');
   line.trim();
+#if READER_UID_ONLY
+  if (line == "HB") {
+    answerArduinoHeartbeat();
+    return false;
+  }
+#endif
   Serial.print("From Arduino: ");
   Serial.println(line);
 #if READER_UID_ONLY
@@ -368,7 +440,7 @@ bool initOnboardCamera() {
     config.fb_count = 2;
   } else {
     // No PSRAM seen: either the module has none or Tools > PSRAM is wrong. A single VGA JPEG still fits in RAM.
-    Serial.println("PSRAM not found: check Tools > PSRAM for your module. Using RAM for the camera buffer");
+    Serial.println("PSRAM not found: the module has none, or the PlatformIO environment does not match it (see firmware/README.md). Using RAM for the camera buffer");
     config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
     config.fb_location = CAMERA_FB_IN_DRAM;
     config.fb_count = 1;
@@ -505,6 +577,35 @@ void syncClock() {
   }
 }
 
+// SERVER_BASE without a trailing slash, so a typo like "http://host:8000/" cannot produce "//api/...".
+String baseUrl() {
+  String base = SERVER_BASE;
+  while (base.endsWith("/")) {
+    base.remove(base.length() - 1);
+  }
+  return base;
+}
+
+// True while config.h still holds the example text instead of a real key from the Devices page.
+bool keyIsPlaceholder() {
+  return strncmp(DEVICE_API_KEY, "paste-the-key", 13) == 0 || strlen(DEVICE_API_KEY) < 16;
+}
+
+// One line every 10 s: which parts work. The first thing to read when the dashboard says "Problem".
+void printStatusLine() {
+  if (millis() - lastStatusMs < 10000) {
+    return;
+  }
+  lastStatusMs = millis();
+  bool arduinoUp = arduinoSeen && millis() - lastArduinoHbMs < 10000;
+  Serial.printf("Status | wifi=%s server=%s camera=%s arduino=%s | bytes from Arduino: %lu (RX GPIO%d, TX GPIO%d)\n",
+                WiFi.status() == WL_CONNECTED ? "OK" : "NO", lastBeatState == '1' ? "OK" : (lastBeatState == '0' ? "NO" : "--"),
+                cameraReady ? "OK" : "NO", arduinoUp ? "OK" : "NO", readerRxBytes, kReaderRxPin, kReaderTxPin);
+  if (!arduinoUp && readerRxBytes == 0) {
+    Serial.println("         Nothing has arrived from the Arduino. Check the wires, the level converter and the grounds, or run the link test (firmware/README.md).");
+  }
+}
+
 // Chooses the transport from the URL. https needs the CA; http is refused unless explicitly allowed.
 bool beginRequest(HTTPClient &http, const String &url) {
   if (url.startsWith("https://")) {
@@ -528,7 +629,7 @@ String scanBody() {
 // Returns the HTTP status, or <= 0 when the request could not be completed at all.
 int postJson(const char *path, const String &body, String &payload) {
   HTTPClient http;
-  String url = String(SERVER_BASE) + path;
+  String url = baseUrl() + path;
   if (!beginRequest(http, url)) {
     return -1;
   }
@@ -565,7 +666,7 @@ bool uploadFrame(const String &sessionId, const uint8_t *frame, size_t frameLen,
   memcpy(body + head.length(), frame, frameLen);
   memcpy(body + head.length() + frameLen, tail.c_str(), tail.length());
   HTTPClient http;
-  String url = String(SERVER_BASE) + "/api/v1/device/sessions/" + sessionId + "/image";
+  String url = baseUrl() + "/api/v1/device/sessions/" + sessionId + "/image";
   bool ok = false;
   if (beginRequest(http, url)) {
     http.setTimeout(kHttpTimeoutMs);
@@ -589,7 +690,13 @@ bool uploadFrame(const String &sessionId, const uint8_t *frame, size_t frameLen,
 
 void sendHeartbeat() {
   String payload;
-  postJson("/api/v1/device/heartbeat", "{}", payload);
+  char body[160];
+  long age = arduinoSeen ? (long)((millis() - lastArduinoHbMs) / 1000UL) : -1;
+  snprintf(body, sizeof(body),
+           "{\"reader_link_age_s\":%ld,\"camera_ready\":%s,\"wifi_rssi\":%d,\"uptime_s\":%lu,\"fw\":\"app-integrated-2\"}",
+           age, cameraReady ? "true" : "false", (int)WiFi.RSSI(), (unsigned long)(millis() / 1000UL));
+  int status = postJson("/api/v1/device/heartbeat", String(body), payload);
+  lastBeatState = (status == 200) ? '1' : '0';
 }
 
 // ---------------------------------------------------------------------------------------------

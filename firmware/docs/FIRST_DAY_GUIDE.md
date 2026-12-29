@@ -49,17 +49,17 @@ One card = one student. If two students share a card you will get `Card UID is a
 Do the steps in this order. Each step has "what you should see". **If a step does not match, stop and send me the screenshot/Serial Monitor text; do not continue.**
 
 ### 4.1 Install on your laptop (once)
-1. Arduino IDE 2.x. 2. In the IDE: **Tools > Manage Libraries**: install `MFRC522` (GithubCommunity) and `LiquidCrystal I2C` (Frank de Brabander). 3. **File > Preferences > Additional boards manager URLs**: paste `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`, then **Tools > Board > Boards Manager**: install `esp32 by Espressif Systems`.
+1. **Arduino IDE 2.x** for the Uno: **Tools > Manage Libraries**, install `MFRC522` (GithubCommunity) and `LiquidCrystal I2C` (Frank de Brabander). 2. **Visual Studio Code + the PlatformIO IDE extension** for the ESP32 (full steps in `firmware/README.md`, section 1).
 
 ### 4.2 The Arduino, alone (the ESP32 may stay unplugged)
 1. Plug the **Arduino** into the laptop with its USB cable. **Tools > Board: Arduino Uno. Tools > Port:** the new `COMx` (unplug and replug to see which one appears).
-2. Open `1_Arduino_Attendance_App.ino`. Change `#define BENCH_FAKE_ESP32 0` to **`1`**. If the screen is 16x2 set `LCD_COLS 16`, `LCD_ROWS 2`. Click **Upload** (the arrow).
+2. Open `uno_reader/uno_reader.ino`. Change `#define BENCH_FAKE_ESP32 0` to **`1`**. If the screen is 16x2 set `LCD_COLS 16`, `LCD_ROWS 2`. Click **Upload** (the arrow).
 3. See: the screen shows `Attendance Ready` and `Waiting Student`. Bring a hand close to the distance sensor (under 80 cm): `Student Detected / Scan Your Card`. Tap a card: `Card Detected`, `Look at camera`, `Capturing face`, `Verifying face`, then a fake answer (alternating `Attendance OK` with two beeps, and `Unknown card` with a low beep), then `Card UID:` and the number.
 4. **Register your cards now** (section 3). Come back here when all test cards are registered.
 - Blank screen: change `LCD_ADDRESS` to `0x3F`. `RC522 NOT FOUND`: reader wires or its 3.3 V. Stuck on `Waiting Student`: the distance sensor (or set `USE_DISTANCE_GATE 0`).
 
 ### 4.3 The camera, alone
-Plug the ESP32 with **its own** USB cable. Upload the team's `ESP32_Camera` sketch with the settings the team used. Open the web address it prints in the Serial Monitor (115200): you see the camera image. This proves camera + Wi-Fi.
+Plug the ESP32 with **its own** USB cable. You can skip this stage: the attendance program starts the camera itself and the dashboard reports `Camera started`. (If you want to see a live picture first, the team's `ESP32_RFID_Attendance_System/ESP32_Camera` sketch shows one; upload the attendance program again afterwards.)
 
 ### 4.4 The server reachable from the board
 1. On the laptop, `ipconfig`: note the **IPv4 address** (for example `192.168.0.20`). The laptop and the ESP32 must be on the **same Wi-Fi** (2.4 GHz).
@@ -67,13 +67,13 @@ Plug the ESP32 with **its own** USB cable. Upload the team's `ESP32_Camera` sket
 3. From a phone on the same Wi-Fi open `http://192.168.0.20:8000/api/v1/health` (your address). You must get an answer. If not: firewall or different Wi-Fi.
 
 ### 4.5 The ESP32 with the attendance code
-1. Open `2_ESP32_Attendance_App` (three tabs). In **`config.h`** edit the 5 lines marked `<== EDIT`: Wi-Fi name, Wi-Fi password, the **device key** from step 2.4, the device id (same as in the dashboard), and `SERVER_BASE "http://192.168.0.20:8000"`. For this first test remove the `//` before `#define ALLOW_INSECURE_HTTP 1`.
-2. Tools: Board **ESP32S3 Dev Module**, **Partition Scheme: Huge APP**, **PSRAM** as in step 4.3. Port: the ESP32's `COMx`. **Upload.** (If it will not start uploading: hold **BOOT**, press **RST**, release **BOOT**.)
-3. See: Serial Monitor (115200) prints `Present card`. In the dashboard **Devices**, the device turns **Online** within a minute. `401` or `Device error` = wrong key or device id.
+1. In VS Code open the folder `firmware/esp32_cam`. Copy `include/config.example.h` to `include/config.h` and edit the 5 lines marked `<== EDIT`: Wi-Fi name, Wi-Fi password, the **device key** from step 2.4, the device id (same as in the dashboard), and `SERVER_BASE "http://192.168.0.20:8000"` (no `/` at the end). For this first test remove the `//` before `#define ALLOW_INSECURE_HTTP 1`.
+2. Bottom bar: environment **`app`**, then **Upload** (the arrow). (If it will not start uploading: hold **BOOT**, press **RST**, release **BOOT**.)
+3. See: the Serial Monitor (plug icon, 115200) prints the settings block, then `Status | wifi=OK server=OK ...` lines. In the dashboard **Devices**, the device turns **Online** within a minute. `401` or `Device error` = wrong key or device id.
 
 ### 4.6 Both boards together
 1. Arduino sketch: set `BENCH_FAKE_ESP32` back to **`0`**, upload again.
-2. Check the three wires between the boards: Arduino D3 → (resistors) → ESP32 GPIO 1, ESP32 GPIO 2 → Arduino D2, and the grounds. Both boards powered.
+2. Check the three wires between the boards: Arduino D3 → level converter → ESP32 GPIO 1, ESP32 GPIO 2 → Arduino D2, and the grounds. Both boards powered.
 3. Hand near the sensor, tap a **registered** card, look at the camera.
 4. See on the LCD in order: `Contacting server` > `Reading card` > `Look at camera` > `Capturing face` > `Verifying face` > the server's answer (`Attendance OK`, two beeps).
 5. See on the dashboard: **Attendance** has one new row (method RFID + face). Rejected taps create no row: they appear on **System diagnostics**.
@@ -85,13 +85,13 @@ Unregistered card (`Unknown card`) · registered card, camera covered (rejected)
 
 | You see | Likely cause | What to do |
 |---|---|---|
-| `No answer: ESP32?` on the LCD | the two boards are not talking | wires D3/GPIO1, GPIO2/D2, common ground; ESP32 running the **attendance** sketch, not the camera page |
+| `No answer: ESP32?` on the LCD | the two boards are not talking | wires D3/GPIO1, GPIO2/D2, common ground; ESP32 running the **attendance** program, and the wire test in `firmware/README.md` section 5 |
 | `Server unreachable` | ESP32 cannot reach the laptop | step 4.4; address in `config.h`; backend started with `--host 0.0.0.0` |
 | `Device error` | wrong device key/id | create the device again or copy the key again; same id in dashboard and `config.h` |
 | `Unknown card` | UID not registered | section 3 |
 | `Not enrolled` / `No enrolled face` | student missing face enrolment or consent | dashboard, student page |
 | `No open session` | no lesson open now for this room | open the lesson, check the device's room |
-| `Camera error` | camera did not give a picture | pins, PSRAM setting, 5 V power |
+| `Camera error` | camera did not give a picture | pins, PlatformIO environment (PSRAM), 5 V power |
 | Random restarts | weak USB power | other cable/port or a proper 5 V supply |
 
 ## 6. What to send me if something fails
