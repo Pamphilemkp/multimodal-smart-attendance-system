@@ -15,30 +15,144 @@ function overall(device) {
   return { tone: "fail", label: "Not connected" };
 }
 
+const TONE_RING = {
+  ok: "border-emerald-200 bg-emerald-50/60",
+  warn: "border-amber-200 bg-amber-50/60",
+  fail: "border-rose-200 bg-rose-50/60",
+  unknown: "border-slate-200 bg-slate-50",
+};
+const STATE_WORD = { ok: "OK", warn: "Check", fail: "Problem", unknown: "Not proven" };
+
+function Chip({ icon, title, sub, state }) {
+  return (
+    <div className={`flex min-w-0 flex-1 basis-28 flex-col items-center rounded-2xl border px-2 py-3 text-center ${TONE_RING[state] || TONE_RING.unknown}`}>
+      <span className="text-xl" aria-hidden="true">{icon}</span>
+      <span className="mt-1 text-sm font-semibold text-slate-900">{title}</span>
+      <span className="text-xs text-slate-500">{sub}</span>
+      <span className="mt-1.5 flex items-center gap-1 text-xs font-medium text-slate-700">
+        <span className={`h-2 w-2 rounded-full ${DOT[state] || DOT.unknown}`} aria-hidden="true" />
+        {STATE_WORD[state] || STATE_WORD.unknown}
+      </span>
+    </div>
+  );
+}
+
+function Link2({ state }) {
+  const color = { ok: "bg-emerald-400", fail: "bg-rose-400", warn: "bg-amber-400", unknown: "bg-slate-300" }[state] || "bg-slate-300";
+  return <span className={`mx-0.5 hidden h-0.5 w-5 shrink-0 self-center rounded sm:block ${color}`} aria-hidden="true" />;
+}
+
+function stateOf(device, group, key) {
+  return device[group].checks.find((check) => check.key === key)?.state || "unknown";
+}
+
+function Pipeline({ device }) {
+  const reader = stateOf(device, "arduino", "tap");
+  const wires = stateOf(device, "arduino", "link");
+  const wifi = stateOf(device, "esp32", "board");
+  const cam = stateOf(device, "esp32", "camera");
+  return (
+    <div className="flex flex-wrap items-stretch gap-2 sm:flex-nowrap sm:gap-0" aria-label="Signal path from the card reader to the server">
+      <Chip icon="💳" title="Arduino" sub="Reader + screen" state={device.arduino.state} />
+      <Link2 state={wires} />
+      <Chip icon="📶" title="ESP32" sub="Wi-Fi + camera" state={device.esp32.state} />
+      <Link2 state={wifi} />
+      <Chip icon="🖥️" title="Server" sub="This dashboard" state={device.server.state} />
+      <span className="sr-only">Reader {reader}, wires {wires}, camera {cam}</span>
+    </div>
+  );
+}
+
+function CheckList({ checks }) {
+  return (
+    <ul className="space-y-2.5 text-sm">
+      {checks.map((check) => (
+        <li key={check.key} className="flex items-start gap-2.5">
+          <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${DOT[check.state] || DOT.unknown}`} aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="font-medium text-slate-800">{check.label}</span>
+            <span className="block break-words text-slate-500">{check.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function BoardPanel({ title, subtitle, group }) {
+  const tone = { ok: "ok", warn: "warn", fail: "fail", unknown: "unknown" }[group.state] || "unknown";
+  return (
+    <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 className="font-semibold text-slate-900">{title}</h4>
+          <p className="text-xs text-slate-500">{subtitle}</p>
+        </div>
+        <StatusPill tone={tone}>{STATE_WORD[group.state]}</StatusPill>
+      </div>
+      <CheckList checks={group.checks} />
+    </div>
+  );
+}
+
 function DeviceCard({ device }) {
   const state = overall(device);
   return (
     <Panel>
-      <div className="mb-3 space-y-2">
-        <StatusPill tone={state.tone}>{state.label}</StatusPill>
-        <h3 className="text-base font-semibold leading-snug text-slate-900">{device.name}</h3>
-        <p className="text-xs text-slate-500" dir="ltr">
-          {device.device_id}
-          {device.classroom_name ? ` · Room ${device.classroom_name}` : ""}
-          {device.school_class_code ? ` · ${device.school_class_code}` : ""}
-        </p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <StatusPill tone={state.tone}>{state.label}</StatusPill>
+          <h3 className="text-lg font-semibold leading-snug text-slate-900">{device.name}</h3>
+          <p className="break-words text-xs text-slate-500" dir="ltr">
+            {device.device_id}
+            {device.classroom_name ? ` · Room ${device.classroom_name}` : ""}
+            {device.school_class_code ? ` · ${device.school_class_code}` : ""}
+            {device.firmware ? ` · firmware ${device.firmware}` : ""}
+          </p>
+        </div>
       </div>
-      <ul className="space-y-2.5 text-sm">
-        {device.checks.map((check) => (
-          <li key={check.key} className="flex items-start gap-2.5">
-            <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${DOT[check.state] || DOT.unknown}`} aria-hidden="true" />
-            <span className="min-w-0">
-              <span className="font-medium text-slate-800">{check.label}</span>
-              <span className="block text-slate-500">{check.detail}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <Pipeline device={device} />
+      <div className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${TONE_RING[state.tone === "ok" ? "ok" : state.tone] || TONE_RING.unknown}`} data-testid="next-step">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">What to do now</p>
+        <p className="mt-1 text-slate-800">{device.next_step}</p>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        <BoardPanel title="Arduino" subtitle="Card reader, LCD, buzzer" group={device.arduino} />
+        <BoardPanel title="ESP32" subtitle="Wi-Fi, camera, talks to the server" group={device.esp32} />
+        <div className="lg:col-span-2 2xl:col-span-1">
+          <BoardPanel title="Dashboard setup" subtitle="Device record, room, lesson" group={device.server} />
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function PowerOnGuide() {
+  const steps = [
+    ["Start the server", "Run it with --host 0.0.0.0 so the ESP32 can reach your laptop. The laptop and the ESP32 must be on the same Wi-Fi."],
+    ["Power the Arduino first", "Its LCD must say Attendance Ready. Rows 3 and 4 show ESP32, WiFi, Server and Camera once the ESP32 is on."],
+    ["Power the ESP32 and wait about 30 seconds", "It joins Wi-Fi, starts the camera and sends its first heartbeat. Its card above must turn green."],
+    ["Open a lesson", "My classes, then Start. Without an open lesson every card is refused with 'No open session'."],
+    ["Tap a registered card", "The tap appears in the log below within a few seconds. The first photo proves the camera."],
+  ];
+  return (
+    <Panel>
+      <details className="group" data-testid="power-on-guide">
+        <summary className="cursor-pointer list-none text-base font-semibold text-slate-900">
+          Every time you plug the device in <span className="ml-1 text-sm font-normal text-teal-800 group-open:hidden">(show the 5 steps)</span>
+        </summary>
+        <ol className="mt-3 space-y-3 text-sm">
+          {steps.map(([head, body], index) => (
+            <li key={head} className="flex gap-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-semibold text-white">{index + 1}</span>
+              <span><span className="font-medium text-slate-900">{head}.</span> <span className="text-slate-600">{body}</span></span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-xs text-slate-500">
+          Still stuck? Open the Serial Monitor at 115200 for each board and read the lines starting with Status, From Arduino, Server answer. LINK_TROUBLESHOOTING.md in the hardware folder lists each message and what to do.
+        </p>
+      </details>
     </Panel>
   );
 }
@@ -146,18 +260,19 @@ export default function PhysicalLogPage() {
 
       <section aria-label="Device readiness" className="space-y-3">
         <h2 className="text-lg font-semibold text-slate-900">Is the board ready?</h2>
+        <PowerOnGuide />
         {ready && ready.length === 0 && (
           <Empty>
             No physical device yet. Create one on the <Link className="text-teal-800 underline" href="/devices">Devices page</Link> with Mode set to Physical device.
           </Empty>
         )}
         {ready && ready.length > 0 && (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4">
             {ready.map((device) => <DeviceCard key={device.device_id} device={device} />)}
           </div>
         )}
         <p className="text-xs text-slate-500">
-          The board is judged by its heartbeat (sent every 30 seconds) and by calls accepted with its key. The camera is only proven by the first photo that reaches the server.
+          The server only talks to the ESP32. It judges the Arduino from what the ESP32 reports: the Arduino sends it a signal every 3 seconds and the ESP32 passes the result on with its heartbeat every 30 seconds, so this page can be up to 30 seconds behind the LCD. The camera is only proven by the first photo that reaches the server.
         </p>
       </section>
 

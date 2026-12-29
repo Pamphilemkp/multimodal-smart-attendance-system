@@ -103,3 +103,43 @@ def test_lesson_monitor_lists_enrolled_students_who_are_not_marked(client, admin
     assert _image(client, device["api_key"], pending.json()["session_id"], "probe:AAA").json()["attendance_created"] is True
     after = client.get(f"/api/v1/attendance-sessions/{sid}/activity").json()["roster"]
     assert after["marked"] == 1 and [m["student_number"] for m in after["not_marked"]] == ["S200"]
+
+
+def test_heartbeat_report_separates_the_arduino_from_the_esp32(client, admin):
+    _room, device = _world(client)
+    headers = {"X-Device-Key": device["api_key"]}
+
+    # Older firmware sends no body: the Arduino cannot be judged, and the page says so.
+    assert client.post("/api/v1/device/heartbeat", headers=headers).status_code == 200
+    plain = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    arduino = {c["key"]: c for c in plain["arduino"]["checks"]}
+    assert arduino["link"]["state"] == "unknown"
+    assert plain["esp32"]["state"] in {"ok", "unknown"}
+
+    # The ESP32 has never heard the Arduino.
+    body = {"reader_link_age_s": -1, "camera_ready": True, "wifi_rssi": -60, "uptime_s": 500, "fw": "app-integrated-2"}
+    assert client.post("/api/v1/device/heartbeat", json=body, headers=headers).status_code == 200
+    silent = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    assert {c["key"]: c["state"] for c in silent["arduino"]["checks"]}["link"] == "fail"
+    assert silent["arduino"]["state"] == "fail" and silent["esp32"]["state"] == "unknown" or silent["esp32"]["state"] == "ok"
+    assert silent["ready_to_communicate"] is False
+    assert "hears nothing from the Arduino" in silent["next_step"]
+    assert silent["firmware"] == "app-integrated-2"
+
+    # Arduino heard 3 s ago, camera failed to start.
+    body.update({"reader_link_age_s": 3, "camera_ready": False})
+    assert client.post("/api/v1/device/heartbeat", json=body, headers=headers).status_code == 200
+    cam = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    assert {c["key"]: c["state"] for c in cam["arduino"]["checks"]}["link"] == "ok"
+    assert {c["key"]: c["state"] for c in cam["esp32"]["checks"]}["camera"] == "fail"
+    assert "camera did not start" in cam["next_step"]
+
+    # Everything good: weak signal is flagged, otherwise ready.
+    body.update({"camera_ready": True, "wifi_rssi": -85})
+    client.post("/api/v1/device/heartbeat", json=body, headers=headers)
+    weak = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    assert {c["key"]: c["state"] for c in weak["esp32"]["checks"]}["signal"] == "fail"
+    assert "api_key" not in client.get("/api/v1/physical/readiness").text
+
+    # Bad values are refused, nothing is stored from them.
+    assert client.post("/api/v1/device/heartbeat", json={"wifi_rssi": 50}, headers=headers).status_code == 422

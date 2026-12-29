@@ -579,6 +579,16 @@ class AttendanceOut(BaseModel):
     original_status: str | None = None
 
 
+class HeartbeatIn(BaseModel):
+    """What the ESP32 may report about itself. Every field is optional: older firmware sends {} or nothing."""
+
+    reader_link_age_s: int | None = Field(default=None, ge=-1, le=86400 * 7)
+    camera_ready: bool | None = None
+    wifi_rssi: int | None = Field(default=None, ge=-130, le=0)
+    uptime_s: int | None = Field(default=None, ge=0, le=86400 * 3650)
+    fw: str | None = Field(default=None, max_length=40)
+
+
 class AttendancePage(PageMeta):
     items: list[AttendanceOut]
 

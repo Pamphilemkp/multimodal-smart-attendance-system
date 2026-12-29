@@ -412,7 +412,7 @@ async function main() {
     assert(rotated.status() === 200 || rotated.status() === 201, `rotate-key status ${rotated.status()}`);
     const key = (await rotated.json()).api_key;
     const headers = { "X-Device-Key": key };
-    assert((await context.request.post(`${BASE}/api/v1/device/heartbeat`, { headers })).status() === 200, "heartbeat failed");
+    assert((await context.request.post(`${BASE}/api/v1/device/heartbeat`, { headers, data: { reader_link_age_s: -1, camera_ready: true, wifi_rssi: -58, uptime_s: 600, fw: "app-integrated-2" } })).status() === 200, "heartbeat failed");
     const send = (uid, id) => context.request.post(`${BASE}/api/v1/device/rfid/scans`, { headers, data: { device_id: "DEMO-HW-A101", event_id: id, card_uid: uid } });
     assert((await send("FFEE0001", "phys-unknown-1")).status() === 200, "unknown scan failed");
     assert((await send("DE000001", "phys-known-1")).status() === 200, "known scan failed");
@@ -421,7 +421,11 @@ async function main() {
     await page.getByText("Unknown card").first().waitFor({ timeout: 15000 });
     await page.getByText("FFEE0001").first().waitFor();
     await page.getByText("John Banda").first().waitFor();
-    await page.getByText("Connected, no open lesson").waitFor();
+    await page.getByText("Partly ready").waitFor();
+    await page.getByTestId("next-step").getByText("hears nothing from the Arduino").waitFor();
+    await page.getByRole("heading", { name: "Arduino", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "ESP32", exact: true }).waitFor();
+    await page.getByText("Every time you plug the device in").waitFor();
     assert((await apiGet("/api/v1/attendance?source=physical")).total === 0, "no physical attendance expected");
     assert((await apiGet("/api/v1/attendance?source=simulation")).total === before, "simulation rows must stay in the simulation tab");
     assert(!(await page.content()).includes(key), "the device key must never appear in the page");
@@ -436,6 +440,15 @@ async function main() {
         const wide = await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         assert(!wide, `${route} scrolls sideways on a phone`);
         await phone.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, `${name}.png`), fullPage: route === "/physical" });
+      }
+      for (const [width, name] of [[768, "physical-tablet"], [1440, "physical-wide"]]) {
+        await phone.setViewportSize({ width, height: 900 });
+        await phone.goto(`${BASE}/physical`);
+        await phone.getByRole("heading", { name: "Physical log" }).waitFor();
+        await phone.waitForTimeout(600);
+        const wide = await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        assert(!wide, `/physical scrolls sideways at ${width}px`);
+        await phone.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, `${name}.png`), fullPage: true });
       }
       await phone.close();
     }

@@ -7,7 +7,8 @@ from app.db.session import get_db
 from app.core.timeutil import utcnow
 from app.devices.cameras import read_upload
 from app.models import DeviceNode
-from app.schemas.dto import DeviceStatusOut, RfidScanIn
+from app.schemas.dto import DeviceStatusOut, HeartbeatIn, RfidScanIn
+from app.services.physical import store_device_status
 from app.services.runtime import get_runtime
 from app.services.verification_service import capture_and_verify, get_device_status, process_scan, submit_image
 
@@ -27,13 +28,19 @@ def rfid_scan(body: RfidScanIn, device: DevicePrincipal = Depends(get_current_de
 
 
 @router.post("/heartbeat")
-def heartbeat(device: DevicePrincipal = Depends(get_current_device), db: Session = Depends(get_db)):
+def heartbeat(
+    body: HeartbeatIn | None = None,
+    device: DevicePrincipal = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
     """Physical terminals call this on a timer. It is the only call that moves last_heartbeat_at."""
     row = db.get(DeviceNode, device.id)
     now = utcnow()
     if not device.simulated and row is not None:
         row.last_heartbeat_at = now
         db.commit()
+        if body is not None:
+            store_device_status(db, row.device_id, body.model_dump(exclude_none=True))
     return {
         "status": "ok",
         "device_id": device.device_id,

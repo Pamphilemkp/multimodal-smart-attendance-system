@@ -136,6 +136,11 @@ int scanAttempts = 0;
 String lastMessage;
 const int kScanAttempts = 3;   // network failures on the first call; the same event_id is reused, so a retry never duplicates
 unsigned long lastHeartbeatMs = 0;
+// Link status reported to the Arduino (HB:<wifi><server><camera>) and to the server (heartbeat body).
+bool cameraReady = false;
+bool arduinoSeen = false;
+unsigned long lastArduinoHbMs = 0;
+char lastBeatState = '-';   // '-' not tried yet, '1' last heartbeat accepted, '0' last heartbeat failed
 
 void setup() {
   Serial.begin(115200);
@@ -145,12 +150,15 @@ void setup() {
   secureClient.setTimeout(kHttpTimeoutMs / 1000);
   ReaderSerial.begin(READER_BAUD, SERIAL_8N1, kReaderRxPin, kReaderTxPin);
 #ifdef USE_ONBOARD_CAMERA
-  if (!initOnboardCamera()) {
+  cameraReady = initOnboardCamera();
+  if (!cameraReady) {
     Serial.println("Camera init failed: check camera_pins.h against your board's documentation");
   }
 #else
   CameraSerial.begin(CAMERA_BAUD, SERIAL_8N1, kCameraRxPin, kCameraTxPin);
+  cameraReady = true;  // an external camera board cannot be checked from here
 #endif
+  lastHeartbeatMs = millis() - kHeartbeatMs;  // first heartbeat right after Wi-Fi is up
   if (kGreenLedPin >= 0) pinMode(kGreenLedPin, OUTPUT);
   if (kRedLedPin >= 0) pinMode(kRedLedPin, OUTPUT);
   if (kBuzzerPin >= 0) pinMode(kBuzzerPin, OUTPUT);
@@ -162,6 +170,7 @@ void setup() {
 
 void loop() {
   if (WiFi.status() != WL_CONNECTED) {
+    serviceReaderWhileOffline();
     showLine("Device offline");
     networkError();
     delay(1000);
@@ -194,12 +203,37 @@ void loop() {
 // Reader line
 // ---------------------------------------------------------------------------------------------
 
+// "HB" from the Arduino every few seconds: answer with HB:<wifi><server><camera> (1 ok, 0 failed, - unknown).
+void answerArduinoHeartbeat() {
+  arduinoSeen = true;
+  lastArduinoHbMs = millis();
+  ReaderSerial.print("HB:");
+  ReaderSerial.print(WiFi.status() == WL_CONNECTED ? '1' : '0');
+  ReaderSerial.print(lastBeatState);
+  ReaderSerial.println(cameraReady ? '1' : '0');
+}
+
+// While Wi-Fi is down the normal loop returns early. Keep answering the Arduino so it can show why.
+void serviceReaderWhileOffline() {
+#if READER_UID_ONLY
+  if (readScanLine()) {
+    ReaderSerial.println("ERR:Wi-Fi offline");
+  }
+#endif
+}
+
 bool readScanLine() {
   if (!ReaderSerial.available()) {
     return false;
   }
   String line = ReaderSerial.readStringUntil('\n');
   line.trim();
+#if READER_UID_ONLY
+  if (line == "HB") {
+    answerArduinoHeartbeat();
+    return false;
+  }
+#endif
   Serial.print("From Arduino: ");
   Serial.println(line);
 #if READER_UID_ONLY
@@ -589,7 +623,13 @@ bool uploadFrame(const String &sessionId, const uint8_t *frame, size_t frameLen,
 
 void sendHeartbeat() {
   String payload;
-  postJson("/api/v1/device/heartbeat", "{}", payload);
+  char body[160];
+  long age = arduinoSeen ? (long)((millis() - lastArduinoHbMs) / 1000UL) : -1;
+  snprintf(body, sizeof(body),
+           "{\"reader_link_age_s\":%ld,\"camera_ready\":%s,\"wifi_rssi\":%d,\"uptime_s\":%lu,\"fw\":\"app-integrated-2\"}",
+           age, cameraReady ? "true" : "false", (int)WiFi.RSSI(), (unsigned long)(millis() / 1000UL));
+  int status = postJson("/api/v1/device/heartbeat", String(body), payload);
+  lastBeatState = (status == 200) ? '1' : '0';
 }
 
 // ---------------------------------------------------------------------------------------------

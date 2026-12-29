@@ -59,6 +59,19 @@ const unsigned long kScanDelayMs = 3000;
 char rxLine[48];
 byte rxUsed = 0;
 
+bool statusForce = true;       // redraw the two status rows after the LCD was cleared
+char statusRow[2][21];
+unsigned long lastHbSent = 0;
+unsigned long lastHbReply = 0;
+char espFlags[4] = {'-', '-', '-', 0};   // from the ESP32: Wi-Fi, server, camera (1 ok, 0 failed, - unknown)
+const unsigned long kHbEveryMs = 3000;
+const unsigned long kLinkLostMs = 10000;
+
+void clearLcd() {
+  lcd.clear();
+  statusForce = true;
+}
+
 void lcdLine(byte row, const char *text) {
   if (row >= LCD_ROWS) return;
   lcd.setCursor(0, row);
@@ -116,6 +129,59 @@ void ledResult(bool ok) {
 void soundOk()   { tone(BUZZER, 1500, 120); delay(180); tone(BUZZER, 2000, 160); }
 void soundFail() { tone(BUZZER, 500, 500); }
 
+const char *flagText(char f) { return f == '1' ? "OK" : (f == '0' ? "NO" : "--"); }
+
+// Every 3 s ask the ESP32 "HB"; it answers "HB:<wifi><server><camera>". This proves the two wires work in both
+// directions and tells us what the ESP32 sees. Shown on LCD rows 3 and 4 and in the Serial Monitor.
+void pumpEspStatus() {
+#if !BENCH_FAKE_ESP32
+  if (millis() - lastHbSent >= kHbEveryMs) {
+    lastHbSent = millis();
+    esp.println(F("HB"));
+  }
+  char line[48];
+  while (readEspLine(line, sizeof(line))) {
+    if (strncmp(line, "HB:", 3) == 0 && strlen(line) >= 6) {
+      lastHbReply = millis();
+      espFlags[0] = line[3];
+      espFlags[1] = line[4];
+      espFlags[2] = line[5];
+    }
+  }
+#endif
+}
+
+void drawStatusRows() {
+  if (LCD_ROWS < 4) return;
+  char r2[21], r3[21];
+#if BENCH_FAKE_ESP32
+  snprintf(r2, sizeof(r2), "BENCH MODE");
+  snprintf(r3, sizeof(r3), "no ESP32 needed");
+#else
+  bool link = lastHbReply != 0 && millis() - lastHbReply < kLinkLostMs;
+  if (link) {
+    snprintf(r2, sizeof(r2), "ESP32:OK WiFi:%s", flagText(espFlags[0]));
+    snprintf(r3, sizeof(r3), "Server:%s Camera:%s", flagText(espFlags[1]), flagText(espFlags[2]));
+  } else {
+    snprintf(r2, sizeof(r2), "ESP32:NO  WiFi:--");
+    snprintf(r3, sizeof(r3), "Server:-- Camera:--");
+  }
+#endif
+  if (statusForce || strcmp(r2, statusRow[0]) != 0 || strcmp(r3, statusRow[1]) != 0) {
+    if (strcmp(r2, statusRow[0]) != 0 || strcmp(r3, statusRow[1]) != 0) {
+      Serial.print(F("Status: "));
+      Serial.print(r2);
+      Serial.print(F(" | "));
+      Serial.println(r3);
+    }
+    strcpy(statusRow[0], r2);
+    strcpy(statusRow[1], r3);
+    lcdLine(2, r2);
+    lcdLine(3, r3);
+    statusForce = false;
+  }
+}
+
 void setup() {
   Serial.begin(9600);
   esp.begin(9600);
@@ -143,10 +209,12 @@ void setup() {
     Serial.println(version, HEX);
     delay(1500);
   }
-  lcd.clear();
+  clearLcd();
 }
 
 void loop() {
+  pumpEspStatus();
+  drawStatusRows();
 #if USE_DISTANCE_GATE
   if (getDistance() > NEAR_CM) {
     lcdLine(0, "Attendance Ready");
@@ -168,7 +236,7 @@ void loop() {
   Serial.print(F("RFID UID: "));
   Serial.println(uid);
 
-  lcd.clear();
+  clearLcd();
   lcdLine(0, "Card Detected");
   lcdLine(1, "Contacting server");
   if (LCD_ROWS >= 4) {
@@ -180,7 +248,7 @@ void loop() {
   runPresentation(uid);
 
 #if SHOW_UID_AFTER_TAP
-  lcd.clear();
+  clearLcd();
   lcdLine(0, "Card UID:");
   lcdLine(1, uid);
   Serial.print(F("Card UID to register: "));
@@ -193,7 +261,7 @@ void loop() {
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
   delay(1500);
-  lcd.clear();
+  clearLcd();
 }
 
 void showResult(bool ok, const char *text) {
