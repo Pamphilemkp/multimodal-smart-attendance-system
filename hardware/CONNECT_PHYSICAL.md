@@ -198,3 +198,7 @@ Required: **no FAIL**, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, `DEV_RFID
 | LCD | **NOT IMPLEMENTED** (serial monitor only) |
 
 Mark the bench checklist in [README.md](README.md#bench-checklist) as you go and keep the results with the date and the board/core versions.
+
+## Your exact parts
+
+The full wiring, with the level converter and the buzzer, is in `YOUR_BUILD.md`. It replaces the earlier resistor-divider variant.
