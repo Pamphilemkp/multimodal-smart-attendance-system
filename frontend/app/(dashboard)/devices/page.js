@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { useSession } from "../../../components/Session";
@@ -115,6 +116,7 @@ export default function DevicesPage() {
   return (
     <div className="space-y-4">
       <div>
+        <p className="mb-2 text-sm"><Link className="font-medium text-teal-800 underline" href="/physical">Open the physical log and board readiness</Link></p>
         <h1 className="text-2xl font-semibold">Devices</h1>
         <p className="text-sm text-slate-500">A device sits in a class&apos;s room. Choose the class and it is saved with that class. If the class has no room name yet, the class code is used so the device still stays with the class. A simulation device is the laptop hub and is not a connected terminal. Online means a physical device made a successful call inside the online window.</p>
       </div>

@@ -12,6 +12,7 @@ from app.api.v1.routes import (
     face,
     health,
     locations,
+    physical,
     rfid,
     settings,
     structure,
@@ -35,6 +36,7 @@ api_router.include_router(devices.router, tags=["devices"])
 api_router.include_router(verification.router, tags=["verification"])
 api_router.include_router(device_gateway.router, prefix="/device", tags=["device"])
 api_router.include_router(attendance.router, tags=["attendance"])
+api_router.include_router(physical.router, tags=["physical"])
 api_router.include_router(dashboard.router, tags=["dashboard"])
 api_router.include_router(settings.router, tags=["settings"])
 api_router.include_router(users.router, tags=["users"])

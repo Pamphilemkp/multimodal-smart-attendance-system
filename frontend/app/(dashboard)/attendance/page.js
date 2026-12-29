@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { api } from "../../../lib/api";
 import { RESULT_HELP, badgeClass } from "../../../lib/results";
 import { useSession } from "../../../components/Session";
-import { Banner, Button, Empty, Field, Modal, Pager, TextInput } from "../../../components/ui";
+import Link from "next/link";
+import { Banner, Button, Empty, Field, Modal, Pager, PageHeader, Segmented, StatusPill, TextInput } from "../../../components/ui";
 
 export default function AttendancePage() {
   const user = useSession();
@@ -18,6 +19,7 @@ export default function AttendancePage() {
     school_class_id: "",
     status: "",
     teacher_user_id: "",
+    source: "physical",
   });
   const [rows, setRows] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -44,7 +46,7 @@ export default function AttendancePage() {
   }
 
   useEffect(() => {
-    Promise.all([api("/api/v1/attendance"), api("/api/v1/attendance/summary/today")])
+    Promise.all([api("/api/v1/attendance?source=physical"), api("/api/v1/attendance/summary/today")])
       .then(([page, today]) => {
         setRows(page);
         setSummary(today);
@@ -55,10 +57,26 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Attendance</h1>
-        <p className="text-sm text-slate-500">Times are shown in the campus timezone. Failures are not attendance rows.</p>
-      </div>
+      <PageHeader
+        title="Attendance"
+        subtitle="Times are shown in the campus timezone. Failures are not attendance rows. Physical board records and simulator records are kept apart."
+        actions={<Link className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-teal-900 ring-1 ring-slate-300 hover:bg-slate-50" href="/physical">Open physical log</Link>}
+      />
+      <Segmented
+        label="Source"
+        value={filters.source}
+        onChange={(source) => {
+          const next = { ...filters, source };
+          setFilters(next);
+          load(next).catch((err) => setError(err.message));
+        }}
+        options={[
+          { value: "physical", label: "Physical device" },
+          { value: "simulation", label: "Simulation" },
+          { value: "manual", label: "Manual" },
+          { value: "", label: "All" },
+        ]}
+      />
       <Banner kind="success">{notice}</Banner>
       <Banner>{error}</Banner>
       {summary && (
@@ -67,7 +85,7 @@ export default function AttendancePage() {
         </p>
       )}
       <form
-        className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 md:grid-cols-5"
+        className="grid gap-3 rounded-2xl border border-[#e6dfd2] bg-white p-4 shadow-sm sm:grid-cols-2 md:grid-cols-5"
         onSubmit={(event) => {
           event.preventDefault();
           load().catch((err) => setError(err.message));
@@ -96,23 +114,28 @@ export default function AttendancePage() {
             <option value="excused">Excused</option>
           </select>
         </Field>
-        <div className="md:col-span-5"><Button type="submit" tone="quiet">Apply filters</Button></div>
+        <div className="sm:col-span-2 md:col-span-5"><Button type="submit" tone="quiet">Apply filters</Button></div>
       </form>
       <div className="grid gap-2 md:grid-cols-2">
         {Object.entries(RESULT_HELP).slice(0, 4).map(([code, text]) => (
           <p key={code} className="text-xs text-slate-500"><span className={`mr-2 rounded-full px-2 py-0.5 ${badgeClass(code)}`}>{code}</span>{text}</p>
         ))}
       </div>
-      {rows && rows.items.length === 0 && <Empty>No attendance records for this filter.</Empty>}
+      {rows && rows.items.length === 0 && (
+        <Empty>
+          {filters.source === "physical" ? "No attendance from the physical board for this filter yet. Simulator records are under the Simulation tab." : "No attendance records for this filter."}
+        </Empty>
+      )}
       {rows && rows.items.length > 0 && (
-        <div className="overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white">
+        <div className="hidden overflow-x-auto rounded-2xl border border-[#e6dfd2] bg-white shadow-sm md:block">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
-              <tr><th className="px-3 py-2">RFID time</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Student</th><th className="px-3 py-2">Room</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Method</th><th /></tr>
+              <tr><th className="px-3 py-2">Source</th><th className="px-3 py-2">RFID time</th><th className="px-3 py-2">Verified</th><th className="px-3 py-2">Student</th><th className="px-3 py-2">Room</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Method</th><th /></tr>
             </thead>
             <tbody>
               {rows.items.map((row) => (
                 <tr key={row.id} className="border-t border-slate-100">
+                  <td className="px-3 py-2"><StatusPill tone={row.source}>{row.source}</StatusPill></td>
                   <td className="px-3 py-2">{row.rfid_scanned_at_local || row.attendance_time_local}</td>
                   <td className="px-3 py-2">{row.verified_at_local || "—"}</td>
                   <td className="px-3 py-2">{row.student_number} · {row.student_name}</td>
@@ -131,6 +154,32 @@ export default function AttendancePage() {
             </tbody>
           </table>
         </div>
+      )}
+      {rows && rows.items.length > 0 && (
+        <ul className="space-y-3 md:hidden">
+          {rows.items.map((row) => (
+            <li key={row.id} className="rounded-2xl border border-[#e6dfd2] bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-slate-900">{row.student_name}</p>
+                  <p className="text-xs text-slate-500" dir="ltr">{row.student_number}</p>
+                </div>
+                <StatusPill tone={row.source}>{row.source}</StatusPill>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600">
+                <dt>RFID time</dt><dd className="text-right text-slate-900">{row.rfid_scanned_at_local || row.attendance_time_local}</dd>
+                <dt>Room</dt><dd className="text-right text-slate-900" dir="ltr">{row.classroom_name}</dd>
+                <dt>Status</dt><dd className="text-right text-slate-900">{row.status}</dd>
+                <dt>Method</dt><dd className="text-right text-slate-900">{row.verification_method}</dd>
+              </dl>
+              {user.role === "administrator" && (
+                <button type="button" className="mt-3 text-sm font-medium text-teal-800" onClick={() => { setCorrection(row); setReason(""); setNextStatus(row.status === "late" ? "present" : "excused"); }}>
+                  Correct
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {rows && <Pager page={rows.page} pages={rows.pages} total={rows.total} label="records" onPage={(next) => load(filters, next).catch((err) => setError(err.message))} />}
       {correction && (

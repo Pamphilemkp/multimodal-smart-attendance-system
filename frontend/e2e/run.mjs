@@ -389,8 +389,51 @@ async function main() {
   });
   await step("Attendance history lists the one verified record", async () => {
     await page.goto(`${BASE}/attendance`);
+    // Physical and simulator records are kept apart: the default tab shows only the physical board.
+    await page.getByText("No attendance from the physical board").waitFor({ timeout: 15000 });
+    await page.getByRole("tab", { name: "Simulation" }).click();
     await page.getByText("John Banda").first().waitFor({ timeout: 15000 });
     await shot("attendance-page");
+  });
+  await step("Physical log: real-board taps are listed apart from the simulator, with student names or Unknown", async () => {
+    await page.goto(`${BASE}/physical`);
+    await page.getByRole("heading", { name: "Physical log" }).waitFor();
+    await page.getByText("No physical taps for this filter yet").waitFor();
+    const devices = await apiGet("/api/v1/devices?page_size=100");
+    const hardware = devices.items.find((item) => item.device_id === "DEMO-HW-A101");
+    assert(hardware, "demo physical device expected");
+    const token = (await context.cookies()).find((item) => item.name === "csrf_token").value;
+    const rotated = await context.request.post(`${BASE}/api/v1/devices/${hardware.id}/rotate-key`, { headers: { "X-CSRF-Token": token } });
+    assert(rotated.status() === 200 || rotated.status() === 201, `rotate-key status ${rotated.status()}`);
+    const key = (await rotated.json()).api_key;
+    const headers = { "X-Device-Key": key };
+    assert((await context.request.post(`${BASE}/api/v1/device/heartbeat`, { headers })).status() === 200, "heartbeat failed");
+    const send = (uid, id) => context.request.post(`${BASE}/api/v1/device/rfid/scans`, { headers, data: { device_id: "DEMO-HW-A101", event_id: id, card_uid: uid } });
+    assert((await send("FFEE0001", "phys-unknown-1")).status() === 200, "unknown scan failed");
+    assert((await send("DE000001", "phys-known-1")).status() === 200, "known scan failed");
+    const before = await attendanceTotal();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByText("Unknown card").first().waitFor({ timeout: 15000 });
+    await page.getByText("FFEE0001").first().waitFor();
+    await page.getByText("John Banda").first().waitFor();
+    await page.getByText("Connected, no open lesson").waitFor();
+    assert((await apiGet("/api/v1/attendance?source=physical")).total === 0, "no physical attendance expected");
+    assert((await apiGet("/api/v1/attendance?source=simulation")).total === before, "simulation rows must stay in the simulation tab");
+    assert(!(await page.content()).includes(key), "the device key must never appear in the page");
+    await shot("physical-page");
+    if (process.env.E2E_SCREENSHOTS) {
+      const phone = await context.newPage();
+      await phone.setViewportSize({ width: 390, height: 844 });
+      for (const [route, name] of [["/physical", "physical-phone"], ["/attendance", "attendance-phone"], ["/overview", "overview-phone"]]) {
+        await phone.goto(`${BASE}${route}`);
+        await phone.getByRole("heading").first().waitFor();
+        await phone.waitForTimeout(600);
+        const wide = await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        assert(!wide, `${route} scrolls sideways on a phone`);
+        await phone.screenshot({ path: path.join(process.env.E2E_SCREENSHOTS, `${name}.png`), fullPage: route === "/physical" });
+      }
+      await phone.close();
+    }
   });
   await step("Recent attempts in diagnostics include the rejected scans", async () => {
     await page.goto(`${BASE}/diagnostics`);

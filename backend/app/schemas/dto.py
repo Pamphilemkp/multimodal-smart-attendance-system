@@ -555,6 +555,7 @@ class AttendanceOut(BaseModel):
     classroom_name: str
     device_id: str | None
     device_name: str | None
+    source: str = "physical"
     attendance_date: date
     attendance_time: datetime
     attendance_time_local: str

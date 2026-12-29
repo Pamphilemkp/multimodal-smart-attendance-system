@@ -374,6 +374,12 @@ def _filtered(db: Session, filters: dict):
         stmt = stmt.where(DeviceNode.device_id == filters["device_id"])
     if filters.get("method"):
         stmt = stmt.where(AttendanceRecord.verification_method == filters["method"])
+    if filters.get("source") == "physical":
+        stmt = stmt.where(DeviceNode.device_mode == "physical")
+    elif filters.get("source") == "simulation":
+        stmt = stmt.where(DeviceNode.device_mode == "simulation")
+    elif filters.get("source") == "manual":
+        stmt = stmt.where(AttendanceRecord.device_node_id.is_(None))
     if filters.get("date_from"):
         stmt = stmt.where(AttendanceRecord.attendance_date >= filters["date_from"])
     if filters.get("date_to"):
@@ -416,6 +422,7 @@ def _pack(zone_name: str, record: AttendanceRecord, student: Student, room: Clas
         "classroom_name": room.name,
         "device_id": device.device_id if device else None,
         "device_name": device.name if device else None,
+        "source": ("manual" if device is None else ("simulation" if (device.device_mode or "physical") == "simulation" else "physical")),
         "attendance_date": record.attendance_date,
         "attendance_time": official,
         "attendance_time_local": format_local(official, zone_name),

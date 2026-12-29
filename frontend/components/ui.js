@@ -53,14 +53,14 @@ export function Banner({ kind = "error", children }) {
 
 export function Button({ children, tone = "primary", type = "button", ...props }) {
   const tones = {
-    primary: "bg-teal-800 text-white hover:bg-teal-900",
+    primary: "bg-teal-800 text-white shadow-sm hover:bg-teal-900",
     quiet: "bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50",
     danger: "bg-rose-700 text-white hover:bg-rose-800",
   };
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50 ${tones[tone]}`}
+      className={`inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50 ${tones[tone]}`}
       {...props}
     >
       {children}
@@ -122,7 +122,7 @@ export function Empty({ children }) {
 
 export function Panel({ title, action, children }) {
   return (
-    <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 shadow-sm">
+    <section className="rounded-2xl border border-[#e6dfd2] bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         {title ? <h2 className="text-base font-semibold text-slate-900">{title}</h2> : <span />}
         {action}
@@ -167,6 +167,71 @@ export function Pager({ page, pages, total, onPage, label = "items" }) {
         <Button tone="quiet" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
         <Button tone="quiet" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
       </span>
+    </div>
+  );
+}
+
+const PILL_TONES = {
+  ok: "bg-emerald-100 text-emerald-900 ring-emerald-200",
+  warn: "bg-amber-100 text-amber-900 ring-amber-200",
+  fail: "bg-rose-100 text-rose-900 ring-rose-200",
+  info: "bg-sky-100 text-sky-900 ring-sky-200",
+  unknown: "bg-slate-100 text-slate-700 ring-slate-200",
+  physical: "bg-teal-100 text-teal-900 ring-teal-200",
+  simulation: "bg-violet-100 text-violet-900 ring-violet-200",
+  manual: "bg-orange-100 text-orange-900 ring-orange-200",
+};
+
+export function StatusPill({ tone = "unknown", children, className = "" }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${PILL_TONES[tone] || PILL_TONES.unknown} ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+export function StatTile({ label, value, hint, tone = "slate" }) {
+  const accent = { slate: "from-slate-50", teal: "from-teal-50", rose: "from-rose-50", emerald: "from-emerald-50", amber: "from-amber-50" }[tone] || "from-slate-50";
+  return (
+    <div className={`rounded-2xl border border-[#e6dfd2] bg-gradient-to-br ${accent} to-white px-4 py-3 shadow-sm`}>
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{value}</p>
+      {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
+    </div>
+  );
+}
+
+// Segmented control: options = [{value, label}]. Scrolls sideways on very narrow screens instead of wrapping badly.
+export function Segmented({ value, onChange, options, label }) {
+  return (
+    <div role="tablist" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-200/70 p-1">
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(option.value)}
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${active ? "bg-white font-semibold text-teal-900 shadow ring-1 ring-slate-300" : "text-slate-600 hover:text-slate-900"}`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PageHeader({ title, subtitle, actions }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
+        {subtitle ? <p className="mt-1 max-w-3xl text-sm text-slate-600">{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }

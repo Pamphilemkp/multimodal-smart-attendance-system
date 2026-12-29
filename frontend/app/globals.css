@@ -11,7 +11,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: #f3f0e8;
+  background: radial-gradient(1200px 500px at 90% -10%, #e4f1ee 0%, transparent 60%), #f3f0e8;
   color: #1c2430;
   font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 }
@@ -46,4 +46,26 @@ table {
 
 @media (prefers-reduced-motion: reduce) {
   .countdown-pop { animation: none; }
+}
+
+:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+tbody tr:hover {
+  background-color: rgba(15, 118, 110, 0.04);
+}
+
+.live-dot {
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
 }

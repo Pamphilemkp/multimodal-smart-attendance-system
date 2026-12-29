@@ -355,3 +355,10 @@ The laptop simulator now uses the same device routes as the hardware. Admin page
 - **HTTPS, backups, PostgreSQL, restore:** `docs/production-readiness.md`, `deploy/`.
 - **Biometric retention:** `python -m app.scripts.biometric_retention --inactive-days N [--apply]`.
 - **Run the suite on PostgreSQL:** `TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest` (throw-away database only).
+
+## Physical log, source separation and board readiness
+
+- **Physical log** (sidebar, `/physical`): every tap from a real board, with the time, device, card UID and the student name. A card that is not assigned to an active student is shown as **Unknown card** together with its UID, so you can copy it and assign it under Students > RFID card. The page refreshes every 5 seconds (pause it with the button). Simulator taps never appear there.
+- **Attendance** has four tabs: Physical device (default), Simulation, Manual and All. Each row carries its source. The API accepts `source=physical|simulation|manual` on `GET /api/v1/attendance`.
+- **Is the board ready?** The Physical log page shows, per physical device: registered, assigned to a room and class, board heartbeat (sent by the ESP32 every 30 s), device calls accepted, a lesson open for the room, and the camera. The server cannot see the camera directly: it is marked proven only after a photo has reached the server, so the first real tap with an open lesson proves it.
+- API: `GET /api/v1/physical/scans` (`source`, `device_id`, `known`, `on_date`, paging), `GET /api/v1/physical/summary`, `GET /api/v1/physical/readiness`. No database migration is needed: the log is built from device events, the scan audit rows and verification sessions the device flow already writes. Scans recorded before this version show their UID only if the audit row exists.

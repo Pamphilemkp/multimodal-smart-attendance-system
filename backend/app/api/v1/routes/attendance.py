@@ -13,8 +13,10 @@ from app.services import attendance_service
 router = APIRouter(dependencies=[Depends(require_csrf)])
 
 
-def _filters(student_id, classroom_id, device_id, method, on_date, date_from, date_to, course_id, school_class_id, status, teacher_user_id, attendance_session_id):
+def _filters(student_id, classroom_id, device_id, method, on_date, date_from, date_to, course_id, school_class_id, status, teacher_user_id, attendance_session_id, source=None):
     filters = {}
+    if source:
+        filters["source"] = source
     if student_id:
         filters["student_id"] = student_id
     if classroom_id:
@@ -56,13 +58,14 @@ def list_attendance(
     status: str | None = None,
     teacher_user_id: int | None = None,
     attendance_session_id: int | None = None,
+    source: str | None = Query(None, pattern="^(physical|simulation|manual)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     filters = _filters(
-        student_id, classroom_id, device_id, method, on_date, date_from, date_to, course_id, school_class_id, status, teacher_user_id, attendance_session_id
+        student_id, classroom_id, device_id, method, on_date, date_from, date_to, course_id, school_class_id, status, teacher_user_id, attendance_session_id, source
     )
     items, total, page, page_size, pages = attendance_service.list_attendance(db, filters, page, page_size)
     return AttendancePage(items=items, total=total, page=page, page_size=page_size, pages=pages)
