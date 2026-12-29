@@ -22,3 +22,21 @@ First, the two settings that most often explain "each board works alone":
 "Opens the camera" means: after the card is accepted, the ESP32 prints `Look at camera` and takes the photo about a second later. There is no live video in this mode.
 
 Send me both Serial Monitor outputs for one tap (never the Wi-Fi password or the device key) and I can say exactly which row applies.
+
+## Link test (do this first if the boards do not talk): `3_Link_Test_Uno` + `4_Link_Test_ESP32`
+These two tiny sketches test only the wires between the boards. Upload 3_Link_Test_Uno to the Uno and 4_Link_Test_ESP32 to the ESP32-S3 (the two boards at the same time, each on its own USB cable), then open both Serial Monitors (Uno 9600, ESP32 115200).
+
+| What you see | Meaning |
+|---|---|
+| Uno: `Uno received: HELLO n` AND ESP32: `ESP32 received: PING n` | The link works in both directions. The problem is in the settings (BENCH_FAKE_ESP32, config.h, server), not the wires. |
+| ESP32 receives PING, Uno receives nothing | Direction ESP32 GPIO 2 -> converter -> Uno D2 is broken. |
+| Uno receives HELLO, ESP32 receives nothing | Direction Uno D3 -> converter -> ESP32 GPIO 1 is broken. |
+| Nothing either way | Check power and grounds, then the converter (below). |
+| Strange characters | Common ground missing, or wrong baud (both are 9600). |
+
+Level converter (4-channel, blue board with HV and LV sides), as in your photos:
+- HV pin to the Arduino 5 V, LV pin to the ESP32 3.3 V, and GND on both sides joined with the Arduino and the ESP32 GND.
+- Channel 1: Arduino D3 to HV1, LV1 to ESP32 GPIO 1 (TX of the Arduino meets RX of the ESP32).
+- Channel 2: ESP32 GPIO 2 to LV2, HV2 to Arduino D2 (TX of the ESP32 meets RX of the Arduino).
+- Wires must cross: TX goes to RX, never TX to TX.
+- Check the labels printed on your ESP32 board: the wires must land on the pins labelled 1 and 2 (they can be printed as IO1/IO2, or RX/TX for GPIO 44/43, which are NOT the same pins).
