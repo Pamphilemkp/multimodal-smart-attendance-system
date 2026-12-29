@@ -221,11 +221,15 @@ void runPresentation(const char *uid) {
   while (esp.available()) esp.read();  // drop stale bytes
   rxUsed = 0;
   esp.println(uid);
+  Serial.print(F("Sent to ESP32: "));
+  Serial.println(uid);
 
   unsigned long start = millis();
   char line[48];
   while (millis() - start < kReplyTimeoutMs) {
     if (!readEspLine(line, sizeof(line))) continue;
+    Serial.print(F("From ESP32: "));
+    Serial.println(line);
     if (strncmp(line, "MSG:", 4) == 0) {
       lcdLine(1, line + 4);
       Serial.print(F("ESP32: "));

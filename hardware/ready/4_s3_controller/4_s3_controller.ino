@@ -200,6 +200,8 @@ bool readScanLine() {
   }
   String line = ReaderSerial.readStringUntil('\n');
   line.trim();
+  Serial.print("From Arduino: ");
+  Serial.println(line);
 #if READER_UID_ONLY
   line.toUpperCase();
   if (line.length() < 4 || line.length() > 20) {
@@ -214,6 +216,8 @@ bool readScanLine() {
   static uint32_t counter = 0;
   snprintf(activeEventId, sizeof(activeEventId), "%08lx-%lu", (unsigned long)bootSalt, (unsigned long)(++counter));
   line.toCharArray(activeUid, sizeof(activeUid));
+  Serial.print("Card UID accepted from Arduino, event ");
+  Serial.println(activeEventId);
   return true;
 #endif
   if (!line.startsWith("SCAN ")) {
@@ -242,6 +246,8 @@ bool readScanLine() {
 void handleScan() {
   String payload;
   int status = postJson("/api/v1/device/rfid/scans", scanBody(), payload);
+  Serial.print("Server answer to the card scan: HTTP ");
+  Serial.println(status);
   if (status <= 0) {
     // No answer. Keep eventInFlight so loop() repeats this SAME event_id, a few times only: a late
     // success would otherwise photograph an empty doorway.
