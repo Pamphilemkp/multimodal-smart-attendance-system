@@ -30,8 +30,8 @@ export default function WiringDiagram({ highlight = "" }) {
       {/* converter */}
       <rect x="290" y="20" width="180" height="290" rx="14" fill="#ede9fe" stroke="#6d28d9" strokeWidth="2" />
       <text x="380" y="46" textAnchor="middle" fontWeight="700" fontSize="15" fill="#5b21b6">Level converter</text>
-      <text x="318" y="64" fontSize="11" fill="#5b21b6">HV side (5 V)</text>
-      <text x="442" y="64" fontSize="11" textAnchor="end" fill="#5b21b6">LV side (3.3 V)</text>
+      <text x="300" y="66" fontSize="11" fill="#5b21b6">5 V side</text>
+      <text x="460" y="66" fontSize="11" textAnchor="end" fill="#5b21b6">3.3 V side</text>
       {/* ESP32 */}
       <rect x="560" y="20" width="190" height="290" rx="14" fill="#dcfce7" stroke="#15803d" strokeWidth="2" />
       <text x="655" y="46" textAnchor="middle" fontWeight="700" fontSize="15" fill="#166534">ESP32-S3-CAM</text>

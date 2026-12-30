@@ -463,6 +463,11 @@ async function main() {
     assert(configText.includes('#define DEVICE_ID "DEMO-HW-A101"'), "config lines must carry the device id");
     assert(configText.includes("<the key shown once on the Devices page>"), "config lines must never contain a key");
     assert(/SERVER_BASE "http:\/\/[^"]+:\d+"/.test(configText) || configText.includes("<laptop-address>"), "SERVER_BASE line missing or has a trailing slash");
+    await shot("physical-setup-top");
+    await page.locator("#config").scrollIntoViewIfNeeded();
+    await shot("physical-setup-config");
+    await page.locator("#wiring").scrollIntoViewIfNeeded();
+    await shot("physical-setup-wiring");
     await page.getByText("GPIO 1 (RX)").first().waitFor();
     await page.getByTestId("option-ide").waitFor();
     await page.getByRole("tab", { name: "PlatformIO (VS Code)" }).click();
@@ -484,6 +489,7 @@ async function main() {
     const lines = page.getByTestId("config-lines");
     await lines.waitFor({ timeout: 15000 });
     const text = await lines.textContent();
+    await shot("device-key-window");
     assert(text.includes('#define DEVICE_ID "DEMO-HW-A101"') && text.includes("DEVICE_API_KEY"), "key window must show the config lines");
   });
   await step("Recent attempts in diagnostics include the rejected scans", async () => {
