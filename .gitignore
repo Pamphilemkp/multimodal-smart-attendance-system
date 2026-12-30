@@ -59,10 +59,10 @@ frontend/build/
 npm-debug.log*
 yarn-error.log*
 
-# Local firmware secrets: Wi-Fi password and device key live in firmware/esp32_cam/include/config.h. Commit config.example.h only.
-firmware/**/config.h
-firmware/**/secrets.h
-firmware/**/secrets.json
+# Local firmware secrets: Wi-Fi password and device key live in physical/esp32_platformio/include/config.h. Commit config.example.h only.
+physical/**/config.h
+physical/**/secrets.h
+physical/**/secrets.json
 # PlatformIO build output
 .pio/
 

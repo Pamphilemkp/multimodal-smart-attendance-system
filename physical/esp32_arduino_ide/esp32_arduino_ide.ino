@@ -1,5 +1,7 @@
 /*
-  ESP32-S3-CAM attendance terminal (PlatformIO project: firmware/esp32_cam).
+  ESP32-S3-CAM attendance terminal.
+  This ONE program is shipped twice, byte for byte: physical/esp32_platformio (VS Code + PlatformIO) and
+  physical/esp32_arduino_ide (Arduino IDE). physical/tools/sync_esp32.py keeps the two folders identical.
 
   What it does
     The Arduino reader sends the card UID over two wires. This board sends it to the attendance server,
@@ -27,18 +29,25 @@
     * Image POST: up to kImageAttempts with the same frame.
     * A network failure is a local state (NETWORK_ERROR). It is never shown as success.
 
-  Settings (Wi-Fi, server address, device id, device key) live in include/config.h. That file is not committed:
-  copy include/config.example.h to include/config.h.
+  Settings (Wi-Fi, server address, device id, device key) live in config.h. That file is not committed:
+  copy config.example.h to config.h (PlatformIO: in include/, Arduino IDE: next to the .ino file).
 
-  STATUS: compiled, never run end to end on a real board by the author. See firmware/README.md.
+  Arduino IDE settings (Tools menu): Board "ESP32S3 Dev Module", Partition Scheme "Huge APP (3MB No OTA/1MB SPIFFS)",
+  PSRAM "Disabled" (works on every module; "OPI PSRAM" only if the module shield says R8, "QSPI PSRAM" if it says R2),
+  USB CDC On Boot "Disabled" (Enabled only if the Serial Monitor stays empty), Upload Speed 460800.
+  Board package: "esp32 by Espressif Systems" version 2.0.17 (newer 3.x packages were not tested with this program).
+  PlatformIO: environment "app" (see platformio.ini). Serial Monitor: 115200 baud.
+
+  STATUS: compiled, never run end to end on a real board by the author. See physical/README.md.
 */
 
 #include <Arduino.h>
 
-#if __has_include("config.h")
 #include "config.h"
-#else
-#error "Copy config.example.h to config.h. Do not commit the local file."
+// The ESP32 library ships an unrelated config.h of its own. This marker, defined only in OUR config.h, turns
+// "you forgot to create config.h" into one clear message instead of pages of strange errors.
+#ifndef ATTENDANCE_CONFIG
+#error "config.h not found or not ours: copy config.example.h to config.h and edit it (PlatformIO: in include/, Arduino IDE: next to the .ino file)."
 #endif
 
 #include <WiFi.h>
@@ -188,7 +197,7 @@ void setup() {
   Serial.printf("Wi-Fi network : %s\n", WIFI_SSID);
   Serial.printf("Server        : %s\n", baseUrl().c_str());
   Serial.printf("Device id     : %s\n", DEVICE_ID);
-  Serial.printf("Device key    : %s\n", keyIsPlaceholder() ? "NOT SET: still the example text, paste the key from the Devices page into include/config.h" : "set");
+  Serial.printf("Device key    : %s\n", keyIsPlaceholder() ? "NOT SET: still the example text, paste the key from the Devices page into config.h" : "set");
   Serial.printf("Plain http    : %s\n", baseUrl().startsWith("http://") ? (ALLOW_INSECURE_HTTP ? "allowed (bench test only)" : "REFUSED: add  #define ALLOW_INSECURE_HTTP 1  to config.h for a bench test") : "not used");
   Serial.printf("Arduino wires : RX GPIO%d, TX GPIO%d, %d baud\n", kReaderRxPin, kReaderTxPin, READER_BAUD);
   if (kGreenLedPin >= 0) pinMode(kGreenLedPin, OUTPUT);
@@ -440,7 +449,7 @@ bool initOnboardCamera() {
     config.fb_count = 2;
   } else {
     // No PSRAM seen: either the module has none or Tools > PSRAM is wrong. A single VGA JPEG still fits in RAM.
-    Serial.println("PSRAM not found: the module has none, or the PlatformIO environment does not match it (see firmware/README.md). Using RAM for the camera buffer");
+    Serial.println("PSRAM not found: the module has none, or the PSRAM setting does not match it (see physical/README.md). Using RAM for the camera buffer");
     config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
     config.fb_location = CAMERA_FB_IN_DRAM;
     config.fb_count = 1;
@@ -602,7 +611,7 @@ void printStatusLine() {
                 WiFi.status() == WL_CONNECTED ? "OK" : "NO", lastBeatState == '1' ? "OK" : (lastBeatState == '0' ? "NO" : "--"),
                 cameraReady ? "OK" : "NO", arduinoUp ? "OK" : "NO", readerRxBytes, kReaderRxPin, kReaderTxPin);
   if (!arduinoUp && readerRxBytes == 0) {
-    Serial.println("         Nothing has arrived from the Arduino. Check the wires, the level converter and the grounds, or run the link test (firmware/README.md).");
+    Serial.println("         Nothing has arrived from the Arduino. Check the wires, the level converter and the grounds, or run the link test (physical/README.md).");
   }
 }
 

@@ -95,7 +95,84 @@ function BoardPanel({ title, subtitle, group }) {
   );
 }
 
-function DeviceCard({ device }) {
+const FIX_LINK = { config: "#config", wiring: "#wiring", upload: "#upload", device: "#device" };
+
+function LessonPanel({ device, courses, onChanged }) {
+  const [course, setCourse] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState("");
+
+  async function start(event) {
+    event.preventDefault();
+    setBusy(true);
+    setFailure("");
+    try {
+      await api("/api/v1/attendance-sessions/open", {
+        method: "POST",
+        body: { course_id: Number(course), school_class_id: device.school_class_id, manual_reason: "Physical board test from the dashboard" },
+      });
+      setMessage("Lesson opened. Students are not marked present yet: tap a card.");
+      setCourse("");
+      await onChanged();
+    } catch (err) {
+      setFailure(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stop(id) {
+    setBusy(true);
+    setFailure("");
+    try {
+      await api(`/api/v1/attendance-sessions/${id}/close`, { method: "POST" });
+      setMessage("Lesson closed.");
+      await onChanged();
+    } catch (err) {
+      setFailure(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm" data-testid="lesson-panel">
+      <h4 className="font-semibold text-slate-900">Lesson for this device</h4>
+      {device.open_sessions.length > 0 ? (
+        <ul className="mt-2 space-y-2">
+          {device.open_sessions.map((lesson) => (
+            <li key={lesson.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span><StatusPill tone="ok">Open</StatusPill> <span className="ml-2 font-medium text-slate-900">{lesson.course_code} {lesson.course_name}</span></span>
+              <span className="flex gap-2">
+                <Link className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-800 hover:bg-slate-50" href="/teaching">Monitor</Link>
+                <Button tone="quiet" disabled={busy} onClick={() => stop(lesson.id)}>Close lesson</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : !device.school_class_id ? (
+        <p className="mt-2 text-slate-600">This device has no class yet. Choose one on the <Link className="text-teal-800 underline" href="/devices">Devices page</Link> (Edit), then you can open a lesson here.</p>
+      ) : (
+        <form onSubmit={start} className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="min-w-[14rem] flex-1">
+            <span className="mb-1 block text-xs font-medium text-slate-600">Course for class {device.school_class_name || device.school_class_id}</span>
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value={course} onChange={(event) => setCourse(event.target.value)} required>
+              <option value="">Choose the course</option>
+              {courses.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+            </select>
+          </label>
+          <Button type="submit" disabled={busy || !course}>Open a lesson now</Button>
+        </form>
+      )}
+      {message && <p className="mt-2 text-emerald-800">{message}</p>}
+      {failure && <p className="mt-2 text-rose-700">{failure}</p>}
+      <p className="mt-2 text-xs text-slate-500">The student must be enrolled in that class and course. Opening a lesson never marks anyone present.</p>
+    </div>
+  );
+}
+
+function DeviceCard({ device, courses, onChanged }) {
   const state = overall(device);
   return (
     <Panel>
@@ -115,7 +192,11 @@ function DeviceCard({ device }) {
       <div className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${TONE_RING[state.tone === "ok" ? "ok" : state.tone] || TONE_RING.unknown}`} data-testid="next-step">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">What to do now</p>
         <p className="mt-1 text-slate-800">{device.next_step}</p>
+        {FIX_LINK[device.next_step_at] && (
+          <p className="mt-2"><Link className="font-medium text-teal-800 underline" href={`/physical/setup${FIX_LINK[device.next_step_at]}`}>Show me how to fix this</Link></p>
+        )}
       </div>
+      <LessonPanel device={device} courses={courses} onChanged={onChanged} />
       <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         <BoardPanel title="Arduino" subtitle="Card reader, LCD, buzzer" group={device.arduino} />
         <BoardPanel title="ESP32" subtitle="Wi-Fi, camera, talks to the server" group={device.esp32} />
@@ -150,7 +231,7 @@ function PowerOnGuide() {
           ))}
         </ol>
         <p className="mt-3 text-xs text-slate-500">
-          Still stuck? Open the Serial Monitor at 115200 for each board and read the lines starting with Status, From Arduino, Server answer. firmware/README.md (sections 5 and 6) has the wire test and a table of every message.
+          First time? Follow the <Link className="text-teal-800 underline" href="/physical/setup">Physical setup</Link> page: wiring diagram, both upload options, and the exact lines for config.h. Still stuck? Open the Serial Monitor at 115200 for each board and read the lines starting with Status, From Arduino, Server answer. physical/README.md (sections 5 and 6) has the wire test and a table of every message.
         </p>
       </details>
     </Panel>
@@ -199,6 +280,7 @@ export default function PhysicalLogPage() {
   const [updated, setUpdated] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [courses, setCourses] = useState([]);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ source: "physical", page: String(page), page_size: "20" });
@@ -218,6 +300,10 @@ export default function PhysicalLogPage() {
       setError(err.message);
     }
   }, [filters, page]);
+
+  useEffect(() => {
+    api("/api/v1/courses?page_size=100&is_active=true").then((data) => setCourses(data.items)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const first = setTimeout(load, 0);
@@ -268,7 +354,7 @@ export default function PhysicalLogPage() {
         )}
         {ready && ready.length > 0 && (
           <div className="grid gap-4">
-            {ready.map((device) => <DeviceCard key={device.device_id} device={device} />)}
+            {ready.map((device) => <DeviceCard key={device.device_id} device={device} courses={courses} onChanged={load} />)}
           </div>
         )}
         <p className="text-xs text-slate-500">

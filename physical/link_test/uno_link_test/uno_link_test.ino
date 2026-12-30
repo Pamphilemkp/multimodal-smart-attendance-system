@@ -1,6 +1,6 @@
 // LINK TEST, Arduino Uno side. Tests ONLY the two wires to the ESP32: no card, no Wi-Fi, no server.
 // Wiring (same as the app): Uno D3 (TX) -> level converter -> ESP32 GPIO; ESP32 GPIO -> converter -> Uno D2 (RX); GNDs joined.
-// Serial Monitor at 9600. Upload firmware/esp32_cam with the "link_test" environment to the ESP32 at the same time.
+// Serial Monitor at 9600. Upload physical/esp32_platformio with the "link_test" environment to the ESP32 at the same time.
 //
 // The Uno sends "PING n" all the time. The ESP32 tries every free GPIO and sends "PONG <gpio>" on each in turn.
 // Whenever the Uno hears one, it prints "GPIO nn heard": nn is the ESP32 pin your Uno RX wire is on.

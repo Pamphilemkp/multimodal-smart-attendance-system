@@ -10,6 +10,44 @@ import { deviceForm, rowsForSelect } from "../../../lib/editForms.mjs";
 import { deviceLinkLabel, isDeviceErrorEvent, isSimulationDevice } from "../../../lib/devices.mjs";
 import { formatCampusTime } from "../../../lib/hubPhase.mjs";
 
+function KeyModal({ secret, deviceId, onClose }) {
+  const [base, setBase] = useState("");
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    api("/api/v1/physical/setup-info").then((info) => setBase(info.server_base || "")).catch(() => {});
+  }, []);
+  const lines = [
+    `#define DEVICE_ID "${deviceId}"`,
+    `#define DEVICE_API_KEY "${secret}"`,
+    `#define SERVER_BASE "${base || "http://<laptop-address>:8000"}"`,
+    "#define ALLOW_INSECURE_HTTP 1   // bench test on your own network only",
+  ].join("\n");
+  async function copy(name, text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(name);
+      setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setCopied("");
+    }
+  }
+  return (
+    <Modal title="Device key (shown once)" onClose={onClose}>
+      <p className="mb-2 text-sm text-slate-600">Copy it now. The database keeps only a hash, so it cannot be shown again (use Regenerate key if you lose it). Never share it in a chat or a photo.</p>
+      <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Key</p>
+      <pre className="overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-teal-100" dir="ltr">{secret}</pre>
+      <div className="mt-2"><Button tone="quiet" onClick={() => copy("key", secret)}>{copied === "key" ? "Copied" : "Copy key"}</Button></div>
+      <p className="mb-1 mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">Paste these lines into config.h on the ESP32</p>
+      <pre className="overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-teal-100" dir="ltr" data-testid="config-lines">{lines}</pre>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <Button onClick={() => copy("lines", lines)}>{copied === "lines" ? "Copied" : "Copy the 4 lines"}</Button>
+        <Link className="text-sm text-teal-800 underline" href="/physical/setup#config">Where does config.h go?</Link>
+      </div>
+      {!base && <p className="mt-3 text-xs text-amber-800">The laptop address could not be detected: replace &lt;laptop-address&gt; with the IPv4 address from <code>ipconfig</code>.</p>}
+    </Modal>
+  );
+}
+
 const EMPTY = { device_id: "", name: "", school_class_id: "", device_type: "esp32_node", device_mode: "physical", camera_capture_url: "" };
 
 function classOptionLabel(item) {
@@ -26,6 +64,7 @@ export default function DevicesPage() {
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState(EMPTY);
   const [secret, setSecret] = useState("");
+  const [secretDevice, setSecretDevice] = useState("");
   const [events, setEvents] = useState(null);
   const [eventPageNo, setEventPageNo] = useState(1);
   const [editing, setEditing] = useState(null);
@@ -83,6 +122,7 @@ export default function DevicesPage() {
         },
       });
       setSecret(created.api_key);
+      setSecretDevice(created.device_id || form.device_id);
       setForm(EMPTY);
       setNotice("Device created. Copy the API key now. It is not shown again.");
       await load();
@@ -168,6 +208,7 @@ export default function DevicesPage() {
                       try {
                         const created = await api(`/api/v1/devices/${device.id}/rotate-key`, { method: "POST" });
                         setSecret(created.api_key);
+                        setSecretDevice(device.device_id);
                         setNotice("New API key. Copy it now. The database keeps only a hash.");
                         await load();
                       } catch (err) {
@@ -271,12 +312,7 @@ export default function DevicesPage() {
           </div>
         </form>
       )}
-      {secret && (
-        <Modal title="Device API key" onClose={() => setSecret("")}>
-          <p className="mb-2 text-sm text-slate-600">Shown once. Store it on the device. The database keeps only a hash.</p>
-          <pre className="overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-teal-100">{secret}</pre>
-        </Modal>
-      )}
+      {secret && <KeyModal secret={secret} deviceId={secretDevice} onClose={() => setSecret("")} />}
     </div>
   );
 }

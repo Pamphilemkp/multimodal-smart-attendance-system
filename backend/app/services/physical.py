@@ -10,6 +10,7 @@ No table is added. The UID of an unknown card is only available through the audi
 from __future__ import annotations
 
 import json
+import socket
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -19,6 +20,7 @@ from app.core.timeutil import day_bounds, as_utc, format_local, local_date, utcn
 from app.models import (
     AppSetting,
     AttendanceSession,
+    Course,
     AuditLog,
     DeviceEvent,
     DeviceNode,
@@ -238,7 +240,7 @@ def readiness(db: Session) -> list[dict]:
         elif cam is True:
             esp.append(check("camera", "Camera started", "ok", "The board reports the camera is running."))
         else:
-            esp.append(check("camera", "Camera started", "unknown", "Not reported (older firmware). Upload the current firmware/esp32_cam."))
+            esp.append(check("camera", "Camera started", "unknown", "Not reported (older firmware). Upload the current ESP32 program from the physical folder."))
         if photo is None:
             esp.append(check("photo", "Photo reached the server", "unknown", "Not yet. One registered card tap with an open lesson proves the whole camera path."))
         else:
@@ -290,16 +292,18 @@ def readiness(db: Session) -> list[dict]:
             server.append(check("room", "Assigned to a room and class", "ok", room_text))
         else:
             server.append(check("room", "Assigned to a room and class", "fail", "Choose a class for this device on the Devices page."))
-        open_lessons = 0
+        open_rows = []
         if device.classroom_id:
-            open_lessons = int(
-                db.scalar(
-                    select(func.count()).select_from(AttendanceSession).where(
-                        AttendanceSession.classroom_id == device.classroom_id, AttendanceSession.status == "open"
-                    )
-                )
-                or 0
-            )
+            open_rows = db.scalars(
+                select(AttendanceSession)
+                .where(AttendanceSession.classroom_id == device.classroom_id, AttendanceSession.status == "open")
+                .order_by(AttendanceSession.id.desc())
+            ).all()
+        open_lessons = len(open_rows)
+        open_sessions = []
+        for row in open_rows:
+            course = db.get(Course, row.course_id)
+            open_sessions.append({"id": row.id, "course_id": row.course_id, "course_code": course.code if course else "", "course_name": course.name if course else ""})
         if open_lessons:
             server.append(check("lesson", "A lesson is open for this room", "ok", f"{open_lessons} open"))
         else:
@@ -307,20 +311,28 @@ def readiness(db: Session) -> list[dict]:
 
         link_state = next((c["state"] for c in ard if c["key"] == "link"), "unknown")
         if beat_age is None:
-            step = "The ESP32 has never reached the server. On the ESP32 Serial Monitor (115200) look for the Wi-Fi and HTTP lines; check WIFI_SSID, WIFI_PASSWORD, SERVER_BASE and DEVICE_API_KEY in config.h and that the server runs with --host 0.0.0.0."
+            step_at = "config"
+            step = "The ESP32 has never reached the server. Open its Serial Monitor (115200) and read the first lines: they show the Wi-Fi name, server address, device id and whether the key is set. Check WIFI_SSID, WIFI_PASSWORD, SERVER_BASE, DEVICE_ID and DEVICE_API_KEY in config.h, and start the server with --host 0.0.0.0."
         elif not beat_fresh:
-            step = f"The ESP32 stopped talking {_age_text(beat_age)}. Check its power and USB cable, the Wi-Fi, and that the laptop address has not changed."
+            step_at = "config"
+            step = f"The ESP32 stopped talking {_age_text(beat_age)}. Check its power and USB cable, the Wi-Fi, and that the laptop address has not changed (see the address on the Physical setup page)."
         elif link_state == "fail":
-            step = "The ESP32 is online but hears nothing from the Arduino. Check the two wires and the level converter, that the Arduino is powered, and that BENCH_FAKE_ESP32 is 0 on the Arduino."
+            step_at = "wiring"
+            step = "The ESP32 is online but hears nothing from the Arduino. Check these wires, power off first: Arduino D3 to converter HV1, converter LV1 to ESP32 GPIO 1; ESP32 GPIO 2 to converter LV2, converter HV2 to Arduino D2; converter HV to Arduino 5 V, LV to ESP32 3.3 V; all GND joined. Also BENCH_FAKE_ESP32 must be 0 on the Arduino. If it still fails, run the wire test (Physical setup page)."
         elif cam is False:
-            step = "The camera did not start. Check camera_pins.h, the camera ribbon and PSRAM, then reset the ESP32."
+            step_at = "upload"
+            step = "The camera did not start. Check camera_pins.h, the camera ribbon and the PSRAM setting (Disabled is the safe one), then reset the ESP32."
         elif not device.classroom_id:
+            step_at = "device"
             step = "Assign a class to this device on the Devices page."
         elif not open_lessons:
-            step = "Both boards are fine. Open a lesson under My classes, then tap a registered card."
+            step_at = "lesson"
+            step = "Both boards are fine. Open a lesson now (button below), then tap a registered card."
         elif photo is None:
+            step_at = "tap"
             step = "Everything reports ready. Tap a registered card and look at the camera: the first photo proves the camera path."
         else:
+            step_at = "ready"
             step = "Ready. Students can tap their cards."
         linked = all(c["state"] == "ok" for c in esp if c["key"] in {"board", "calls"}) and device.classroom_id is not None and link_state != "fail"
         out.append(
@@ -338,6 +350,12 @@ def readiness(db: Session) -> list[dict]:
                 "ready_for_attendance": linked and open_lessons > 0,
                 "camera_proven": photo is not None,
                 "next_step": step,
+                "next_step_at": step_at,
+                "device_pk": device.id,
+                "classroom_id": device.classroom_id,
+                "school_class_id": payload["school_class_id"],
+                "school_class_name": payload["school_class_name"],
+                "open_sessions": open_sessions,
                 "arduino": {"state": _worst(ard), "checks": ard},
                 "esp32": {"state": _worst(esp), "checks": esp},
                 "server": {"state": _worst(server), "checks": server},
@@ -345,3 +363,62 @@ def readiness(db: Session) -> list[dict]:
             }
         )
     return out
+
+
+def _lan_addresses() -> list[str]:
+    """IPv4 addresses of this computer on its networks, the one used for internet first."""
+    found: list[str] = []
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.settimeout(0.2)
+        probe.connect(("10.255.255.255", 1))  # no packet is sent: this only asks the OS which address it would use
+        found.append(probe.getsockname()[0])
+        probe.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(info[4][0])
+    except OSError:
+        pass
+    unique: list[str] = []
+    for address in found:
+        if address.startswith(("127.", "169.254.", "0.")) or address in unique:
+            continue
+        unique.append(address)
+    return unique
+
+
+def setup_info(port: int, https: bool) -> dict:
+    """What the ESP32 needs in config.h: this computer's address, and whether it can be reached there.
+
+    The reachability test connects from this computer to its own LAN address. It proves the server listens on
+    that address (started with --host 0.0.0.0). It cannot see the Windows firewall: that applies to other devices.
+    """
+    addresses = _lan_addresses()
+    primary = addresses[0] if addresses else None
+    reachable = None
+    if primary:
+        try:
+            socket.create_connection((primary, port), timeout=1.0).close()
+            reachable = True
+        except OSError:
+            reachable = False
+    scheme = "https" if https else "http"
+    return {
+        "addresses": addresses,
+        "port": port,
+        "primary": primary,
+        "server_base": f"{scheme}://{primary}:{port}" if primary else None,
+        "listening_on_lan": reachable,
+        "note": (
+            "The server answers on this address."
+            if reachable
+            else "The server does not answer on this address. Start it with --host 0.0.0.0 (not 127.0.0.1)."
+            if primary
+            else "No network address found. Connect the laptop to the same Wi-Fi as the ESP32."
+        ),
+        "firewall": "Windows Firewall is not tested here. Allow inbound TCP "
+        + str(port)
+        + " on the Private network. Test from a phone: open the address plus /api/v1/health.",
+    }

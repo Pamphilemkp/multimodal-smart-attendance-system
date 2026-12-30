@@ -28,4 +28,4 @@ Run the API on the demo database, sign in as the demo administrator, enrol a fac
 
 ## Hardware
 
-Compile and bench steps are in `firmware/README.md`. Nothing has been compiled or run on a board.
+Compile and bench steps are in `physical/README.md`. Nothing has been compiled or run on a board.

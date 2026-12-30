@@ -1,4 +1,4 @@
-"""The HTTP calls firmware/esp32_cam/src/main.cpp makes, rebuilt byte for byte.
+"""The HTTP calls physical/esp32_platformio/src/main.cpp makes, rebuilt byte for byte.
 
 The firmware compiles but has not been run end to end on a board. These tests prove that the requests it is
 written to send are accepted by the real backend and answered the way the firmware expects. They
@@ -17,8 +17,8 @@ from tests.fakes import make_tagged_png
 from tests.test_system import _card, _enroll, _student, _world
 
 REPO = Path(__file__).resolve().parents[2]
-FIRMWARE_DIR = REPO / "firmware" / "esp32_cam" / "include"
-FIRMWARE = (REPO / "firmware" / "esp32_cam" / "src" / "main.cpp").read_text(encoding="utf-8")
+FIRMWARE_DIR = REPO / "physical" / "esp32_platformio" / "include"
+FIRMWARE = (REPO / "physical" / "esp32_platformio" / "src" / "main.cpp").read_text(encoding="utf-8")
 BOUNDARY = "----attendanceFrame7a1c"
 
 

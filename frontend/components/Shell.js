@@ -26,7 +26,7 @@ const ICONS = {
 const GROUPS = [
   { title: "Daily", items: [["/overview", "Overview", "overview"], ["/teaching", "My classes", "classes"], ["/attendance", "Attendance", "attendance"], ["/physical", "Physical log", "physical"]] },
   { title: "People", items: [["/students", "Students", "students"], ["/rfid", "RFID cards", "cards"]] },
-  { title: "Setup", items: [["/academics", "Academics", "academics"], ["/locations", "Locations", "locations"], ["/devices", "Devices", "devices"], ["/settings", "Settings", "settings"]] },
+  { title: "Setup", items: [["/academics", "Academics", "academics"], ["/locations", "Locations", "locations"], ["/physical/setup", "Physical setup", "physical"], ["/devices", "Devices", "devices"], ["/settings", "Settings", "settings"]] },
   { title: "Insight", items: [["/reports", "Reports", "reports"], ["/activity", "Activity", "activity"], ["/diagnostics", "System diagnostics", "diagnostics"]] },
   { title: "Testing", items: [["/dev/simulate", "Local testing", "testing"]] },
 ];
@@ -93,7 +93,7 @@ export default function Shell({ children }) {
               <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">{group.title}</p>
               <div className="flex flex-col gap-0.5">
                 {group.items.map(([href, label, icon]) => {
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  const active = pathname === href || (pathname.startsWith(`${href}/`) && !(href === "/physical" && pathname.startsWith("/physical/setup")));
                   return (
                     <Link
                       key={href}

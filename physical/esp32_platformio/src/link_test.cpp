@@ -1,11 +1,11 @@
 // LINK TEST + WIRE FINDER, ESP32-S3 side. Tests ONLY the two wires to the Arduino: no Wi-Fi, camera or server.
-// Upload firmware/uno_link_test to the Arduino Uno at the same time. Serial Monitor: 115200 here, 9600 on the Uno.
+// Upload physical/link_test/uno_link_test to the Arduino Uno at the same time. Serial Monitor: 115200 here, 9600 on the Uno.
 //
 // What it does, over and over, for every free GPIO in turn:
 //   LISTEN  the Uno sends "PING n" every 300 ms. If this board hears it, the Uno TX wire is on that GPIO.
 //   TALK    this board sends "PONG <gpio>" on that GPIO. The Uno prints which GPIO it heard, so you learn
 //           which GPIO your Uno RX wire is on.
-// When both are found it prints the two lines to copy into include/config.h.
+// When both are found it prints the two lines to copy into config.h.
 #include <Arduino.h>
 
 // Free GPIOs of an ESP32-S3-CAM (camera, flash, PSRAM, USB and the console pins are left out).
@@ -22,7 +22,7 @@ void setup() {
   delay(500);
   Serial.println();
   Serial.println("=== Link test and wire finder ===");
-  Serial.println("Power the Uno with firmware/uno_link_test uploaded. Do not tap cards. One round takes about 30 s.");
+  Serial.println("Power the Uno with physical/link_test/uno_link_test uploaded. Do not tap cards. One round takes about 30 s.");
 }
 
 bool heardPing(int pin) {
@@ -73,7 +73,7 @@ void loop() {
     index_ = 0;
     Serial.println("--- round finished ---");
     if (rxFound >= 0) {
-      Serial.printf("Put this in include/config.h:   #define READER_RX_PIN %d\n", rxFound);
+      Serial.printf("Put this in config.h:   #define READER_RX_PIN %d\n", rxFound);
       Serial.println("For READER_TX_PIN: read the Uno Serial Monitor. The line 'GPIO nn heard' tells the pin to use.");
     } else {
       Serial.println("Heard nothing on any GPIO. Check: Uno powered and running uno_link_test, wire from Uno D3 to the converter,");

@@ -49,7 +49,7 @@ One card = one student. If two students share a card you will get `Card UID is a
 Do the steps in this order. Each step has "what you should see". **If a step does not match, stop and send me the screenshot/Serial Monitor text; do not continue.**
 
 ### 4.1 Install on your laptop (once)
-1. **Arduino IDE 2.x** for the Uno: **Tools > Manage Libraries**, install `MFRC522` (GithubCommunity) and `LiquidCrystal I2C` (Frank de Brabander). 2. **Visual Studio Code + the PlatformIO IDE extension** for the ESP32 (full steps in `firmware/README.md`, section 1).
+1. **Arduino IDE 2.x** for the Uno: **Tools > Manage Libraries**, install `MFRC522` (GithubCommunity) and `LiquidCrystal I2C` (Frank de Brabander). 2. **Visual Studio Code + the PlatformIO IDE extension** for the ESP32 (full steps in `physical/README.md`, section 1).
 
 ### 4.2 The Arduino, alone (the ESP32 may stay unplugged)
 1. Plug the **Arduino** into the laptop with its USB cable. **Tools > Board: Arduino Uno. Tools > Port:** the new `COMx` (unplug and replug to see which one appears).
@@ -67,7 +67,7 @@ Plug the ESP32 with **its own** USB cable. You can skip this stage: the attendan
 3. From a phone on the same Wi-Fi open `http://192.168.0.20:8000/api/v1/health` (your address). You must get an answer. If not: firewall or different Wi-Fi.
 
 ### 4.5 The ESP32 with the attendance code
-1. In VS Code open the folder `firmware/esp32_cam`. Copy `include/config.example.h` to `include/config.h` and edit the 5 lines marked `<== EDIT`: Wi-Fi name, Wi-Fi password, the **device key** from step 2.4, the device id (same as in the dashboard), and `SERVER_BASE "http://192.168.0.20:8000"` (no `/` at the end). For this first test remove the `//` before `#define ALLOW_INSECURE_HTTP 1`.
+1. Open `physical/esp32_platformio` in VS Code (PlatformIO) or `physical/esp32_arduino_ide` in Arduino IDE (see `physical/README.md` section 3). Copy `config.example.h` to `config.h` in the same folder and edit the 5 lines marked `<== EDIT`: Wi-Fi name, Wi-Fi password, the **device key** from step 2.4, the device id (same as in the dashboard), and `SERVER_BASE "http://192.168.0.20:8000"` (no `/` at the end). For this first test remove the `//` before `#define ALLOW_INSECURE_HTTP 1`.
 2. Bottom bar: environment **`app`**, then **Upload** (the arrow). (If it will not start uploading: hold **BOOT**, press **RST**, release **BOOT**.)
 3. See: the Serial Monitor (plug icon, 115200) prints the settings block, then `Status | wifi=OK server=OK ...` lines. In the dashboard **Devices**, the device turns **Online** within a minute. `401` or `Device error` = wrong key or device id.
 
@@ -85,7 +85,7 @@ Unregistered card (`Unknown card`) · registered card, camera covered (rejected)
 
 | You see | Likely cause | What to do |
 |---|---|---|
-| `No answer: ESP32?` on the LCD | the two boards are not talking | wires D3/GPIO1, GPIO2/D2, common ground; ESP32 running the **attendance** program, and the wire test in `firmware/README.md` section 5 |
+| `No answer: ESP32?` on the LCD | the two boards are not talking | wires D3/GPIO1, GPIO2/D2, common ground; ESP32 running the **attendance** program, and the wire test in `physical/README.md` section 5 |
 | `Server unreachable` | ESP32 cannot reach the laptop | step 4.4; address in `config.h`; backend started with `--host 0.0.0.0` |
 | `Device error` | wrong device key/id | create the device again or copy the key again; same id in dashboard and `config.h` |
 | `Unknown card` | UID not registered | section 3 |

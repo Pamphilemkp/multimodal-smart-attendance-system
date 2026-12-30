@@ -1,4 +1,5 @@
 #pragma once
+#define ATTENDANCE_CONFIG 1   // marker checked by the program: keep this line
 
 // Settings of the ESP32-S3-CAM terminal.
 // 1. Copy this file to  include/config.h  (same folder). config.h is ignored by git, so your Wi-Fi password and
@@ -31,7 +32,7 @@
 #define USE_ONBOARD_CAMERA 1
 #define READER_UID_ONLY 1    // the Arduino sends the bare card UID and reads MSG:/OK:/ERR: lines back
 #define READER_BAUD 9600     // same as SoftwareSerial on the Arduino
-#define READER_RX_PIN 1      // Arduino D3 (TX) through the level converter -> this GPIO. Not sure? run the link test (firmware/README.md)
+#define READER_RX_PIN 1      // Arduino D3 (TX) through the level converter -> this GPIO. Not sure? run the link test (physical/README.md)
 #define READER_TX_PIN 2      // this GPIO -> level converter -> Arduino D2 (RX)
 #define BUZZER_PIN -1        // the buzzer is on the Arduino (D5): nothing is driven here
 #define GREEN_LED_PIN -1

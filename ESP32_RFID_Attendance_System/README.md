@@ -364,4 +364,4 @@ The camera stream is automatically requested from port `81`.
 
 ## Connecting this project to the attendance application
 
-The sketches above are the team's bench tests: they never contact the attendance server. For the version that talks to the dashboard, with the same wiring and pins, use the `firmware/` folder at the root of this repository and read `firmware/README.md`.
+The sketches above are the team's bench tests: they never contact the attendance server. For the version that talks to the dashboard, with the same wiring and pins, use the `physical/` folder at the root of this repository and read `physical/README.md`.

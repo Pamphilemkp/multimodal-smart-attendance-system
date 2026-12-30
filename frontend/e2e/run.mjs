@@ -433,7 +433,7 @@ async function main() {
     if (process.env.E2E_SCREENSHOTS) {
       const phone = await context.newPage();
       await phone.setViewportSize({ width: 390, height: 844 });
-      for (const [route, name] of [["/physical", "physical-phone"], ["/attendance", "attendance-phone"], ["/overview", "overview-phone"]]) {
+      for (const [route, name] of [["/physical", "physical-phone"], ["/physical/setup", "physical-setup-phone"], ["/attendance", "attendance-phone"], ["/overview", "overview-phone"]]) {
         await phone.goto(`${BASE}${route}`);
         await phone.getByRole("heading").first().waitFor();
         await phone.waitForTimeout(600);
@@ -452,6 +452,39 @@ async function main() {
       }
       await phone.close();
     }
+  });
+  await step("Physical setup page and the lesson panel: wiring, both upload options, config lines, open and close a lesson", async () => {
+    await page.goto(`${BASE}/physical/setup`);
+    await page.getByRole("heading", { name: "Physical setup" }).waitFor();
+    await page.getByTestId("where-am-i").waitFor({ timeout: 15000 });
+    const config = page.locator("pre", { hasText: "DEVICE_ID" }).first();
+    await config.waitFor();
+    const configText = await config.textContent();
+    assert(configText.includes('#define DEVICE_ID "DEMO-HW-A101"'), "config lines must carry the device id");
+    assert(configText.includes("<the key shown once on the Devices page>"), "config lines must never contain a key");
+    assert(/SERVER_BASE "http:\/\/[^"]+:\d+"/.test(configText) || configText.includes("<laptop-address>"), "SERVER_BASE line missing or has a trailing slash");
+    await page.getByText("GPIO 1 (RX)").first().waitFor();
+    await page.getByTestId("option-ide").waitFor();
+    await page.getByRole("tab", { name: "PlatformIO (VS Code)" }).click();
+    await page.getByTestId("option-pio").getByText("physical/esp32_platformio").first().waitFor();
+    // Lesson panel on the physical log: open a lesson for the device's class, then close it.
+    await page.goto(`${BASE}/physical`);
+    const panel = page.getByTestId("lesson-panel").first();
+    await panel.waitFor({ timeout: 15000 });
+    await panel.getByRole("combobox").selectOption({ index: 1 });
+    await panel.getByRole("button", { name: "Open a lesson now" }).click();
+    await panel.getByText("Lesson opened").waitFor({ timeout: 15000 });
+    await panel.getByRole("button", { name: "Close lesson" }).waitFor({ timeout: 15000 });
+    await panel.getByRole("button", { name: "Close lesson" }).click();
+    await panel.getByText("Lesson closed").waitFor({ timeout: 15000 });
+    await shot("physical-setup-page");
+    // The key window carries ready-to-paste config lines and the device id.
+    await page.goto(`${BASE}/devices`);
+    await page.getByRole("row", { name: /DEMO-HW-A101/ }).getByRole("button", { name: "Regenerate key" }).click();
+    const lines = page.getByTestId("config-lines");
+    await lines.waitFor({ timeout: 15000 });
+    const text = await lines.textContent();
+    assert(text.includes('#define DEVICE_ID "DEMO-HW-A101"') && text.includes("DEVICE_API_KEY"), "key window must show the config lines");
   });
   await step("Recent attempts in diagnostics include the rejected scans", async () => {
     await page.goto(`${BASE}/diagnostics`);

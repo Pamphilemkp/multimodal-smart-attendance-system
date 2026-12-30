@@ -166,3 +166,32 @@ def test_taps_today_uses_the_school_day_even_after_local_midnight(client, admin,
     monkeypatch.setattr(physical, "utcnow", lambda: local_midnight_utc.replace(minute=45))
     summary = client.get("/api/v1/physical/summary").json()
     assert summary["scans"] == 1 and summary["unknown"] == 1
+
+
+def test_setup_info_is_admin_only_and_gives_an_address_for_config_h(client, admin):
+    info = client.get("/api/v1/physical/setup-info")
+    assert info.status_code == 200
+    body = info.json()
+    assert body["port"] and isinstance(body["addresses"], list) and "firewall" in body
+    if body["primary"]:
+        assert body["server_base"].startswith("http://") and not body["server_base"].endswith("/")
+    assert "api_key" not in info.text
+
+
+def test_readiness_says_where_to_fix_and_lists_open_lessons(client, admin):
+    room, device = _world(client)
+    headers = {"X-Device-Key": device["api_key"]}
+    client.post("/api/v1/device/heartbeat", json={"reader_link_age_s": -1, "camera_ready": True}, headers=headers)
+    wiring = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    assert wiring["next_step_at"] == "wiring" and "HV1" in wiring["next_step"] and "GPIO 1" in wiring["next_step"]
+    assert wiring["open_sessions"] == []
+
+    client.post("/api/v1/device/heartbeat", json={"reader_link_age_s": 2, "camera_ready": True}, headers=headers)
+    assert client.get("/api/v1/physical/readiness").json()["devices"][0]["next_step_at"] == "lesson"
+
+    ada = _student(client, "S100", "Ada", "Lovelace")
+    open_manual_session(client, room["id"], [ada["id"]], code="cu112")
+    ready = client.get("/api/v1/physical/readiness").json()["devices"][0]
+    assert [lesson["course_code"] for lesson in ready["open_sessions"]] == ["MATH-cu112"]
+    assert ready["classroom_id"] == room["id"]
+    assert ready["next_step_at"] == "tap"

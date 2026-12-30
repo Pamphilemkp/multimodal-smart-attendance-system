@@ -211,7 +211,7 @@ While a session is pending, leave both LEDs off so a late red or green lamp is n
 
 Two serial shapes exist. Neither one marks attendance.
 
-The line between the Arduino reader and the ESP32 is described in [firmware/README.md](../firmware/README.md), section 8:
+The line between the Arduino reader and the ESP32 is described in [physical/README.md](../physical/README.md), section 8:
 
 - 9600 baud, 8 data bits, no parity, 1 stop bit, newline-terminated.
 - Arduino to ESP32: the bare card UID (`A3B2914C`) and `HB` every 3 seconds.
@@ -223,7 +223,7 @@ The optional PC adapter is a different line. It is not the ESP32 protocol above.
 - One line: `RFID:A3B2914C`
 - The UID is normalized the same way.
 - The service then opens the same verification session. The camera step is unchanged.
-- This has not been run on the Arduino. Confirm the port, the line format, and level shifting before relying on it. The MFRC522 is 3.3 V. Direct connection of the Uno's 5 V SPI pins is not confirmed safe. See [firmware/README.md](../firmware/README.md).
+- This has not been run on the Arduino. Confirm the port, the line format, and level shifting before relying on it. The MFRC522 is 3.3 V. Direct connection of the Uno's 5 V SPI pins is not confirmed safe. See [physical/README.md](../physical/README.md).
 
 ## 8. Worked example
 

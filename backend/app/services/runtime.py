@@ -57,7 +57,8 @@ def _defaults(settings: Settings) -> RuntimeConfig:
 def get_runtime(db: Session) -> RuntimeConfig:
     settings = get_settings()
     current = _defaults(settings)
-    rows = db.scalars(select(AppSetting)).all()
+    # Board status reports (device_status:*) share this table but are not settings: do not load them on every request.
+    rows = db.scalars(select(AppSetting).where(~AppSetting.key.like("device_status:%"))).all()
     stored = {row.key: row.value for row in rows}
     if "school_timezone" in stored:
         try:
