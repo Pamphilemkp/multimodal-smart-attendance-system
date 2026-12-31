@@ -54,6 +54,14 @@ function CopyBlock({ text, label = "Copy" }) {
   );
 }
 
+const UNO_WIRING = [
+  ["RC522 card reader", "SDA / SS", "D10"], ["RC522 card reader", "SCK", "D13"], ["RC522 card reader", "MOSI", "D11"], ["RC522 card reader", "MISO", "D12"],
+  ["RC522 card reader", "RST", "D9"], ["RC522 card reader", "IRQ", "not connected"], ["RC522 card reader", "3.3V / GND", "3.3V / GND (never 5 V)"],
+  ["LCD with I2C", "SDA / SCL", "A4 / A5"], ["LCD with I2C", "VCC / GND", "5V / GND"],
+  ["Ultrasonic HC-SR04", "TRIG / ECHO", "D6 / D7"], ["Ultrasonic HC-SR04", "VCC / GND", "5V / GND"],
+  ["Buzzer", "+ / -", "D5 / GND"],
+];
+
 const IDE_SETTINGS = [
   ["Board", "ESP32S3 Dev Module"],
   ["Partition Scheme", "Huge APP (3MB No OTA/1MB SPIFFS)"],
@@ -242,6 +250,16 @@ export default function PhysicalSetupPage() {
             ))}</tbody>
           </table>
         </div>
+        <h3 className="pt-2 text-base font-semibold text-slate-900">Everything else on the Arduino</h3>
+        <div className="overflow-x-auto rounded-xl border border-slate-200" data-testid="uno-wiring">
+          <table className="w-full min-w-[30rem] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2">Part</th><th className="px-3 py-2">Part pin</th><th className="px-3 py-2">Arduino Uno</th></tr></thead>
+            <tbody>{UNO_WIRING.map(([part, pin, uno]) => (
+              <tr key={`${part}-${pin}`} className="border-t border-slate-100"><td className="px-3 py-2 font-medium">{part}</td><td className="px-3 py-2">{pin}</td><td className="px-3 py-2 font-medium">{uno}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="text-slate-600">The ESP32-S3 is powered by <b>its own USB-C cable</b> (the same cable can be used to upload from the computer). The Arduino is powered by its own USB cable. Both stay plugged in during use.</p>
         <ul className="list-disc space-y-1 pl-5 text-slate-600">
           <li>TX goes to RX, never TX to TX. Use the pins printed <b>IO1</b> and <b>IO2</b> on the ESP32, not the ones labelled RX/TX.</li>
           <li>The converter needs <b>both</b> supplies (5 V on HV and 3.3 V on LV) and all grounds joined.</li>

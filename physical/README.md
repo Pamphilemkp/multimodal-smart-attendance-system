@@ -142,6 +142,8 @@ Checklist when nothing is heard (power off while changing wires):
 
 ## 7. Wiring
 
+This is the wiring the code is written for (it matches the electronics team's tables: LCD 20x4 I2C on A4/A5, buzzer D5, HC-SR04 D6/D7). **First test:** set `BENCH_FAKE_ESP32 1` and `USE_DISTANCE_GATE 0` in `uno_reader.ino` to prove reader, screen and buzzer alone; then set them back to `0` and `1`.
+
 Power everything off while wiring. Common ground everywhere.
 
 | From | To |
